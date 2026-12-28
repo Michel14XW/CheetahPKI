@@ -46,6 +46,7 @@ from .exceptions import (
     PrivateKeyLoadError,
 )
 
+from ._keyfiles import write_file
 from ._load import load_certificate, load_private_key, read_file, system_reason
 
 # Mapping str → x509.ReasonFlags (RFC 5280 §5.3.1)
@@ -197,8 +198,7 @@ def generateCRL(
         os.makedirs(output_folder, exist_ok=True)
         pem_bytes = crl.public_bytes(serialization.Encoding.PEM)
         der_bytes = crl.public_bytes(serialization.Encoding.DER)
-        with open(output_path, "wb") as f:
-            f.write(pem_bytes)
+        write_file(output_path, pem_bytes, overwrite=True)
         return output_path, der_bytes
     except Exception as e:
         failure = CertificateSaveError(

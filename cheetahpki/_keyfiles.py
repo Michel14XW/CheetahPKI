@@ -171,6 +171,9 @@ def _write_temporary(path: str, data: bytes, private: bool) -> str:
             f.write(data)
             f.flush()
             os.fsync(f.fileno())  # sinon une coupure de courant peut laisser un fichier vide
+        if not private and os.path.isfile(path) and not os.path.islink(path):
+            # Remplacé, il garde ses droits : un serveur web peut avoir à lire une CRL.
+            os.chmod(temporary, os.stat(path).st_mode & 0o666)
     except BaseException:
         _discard(temporary)
         raise

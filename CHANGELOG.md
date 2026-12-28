@@ -55,7 +55,11 @@ fonctions post-quantiques en production sans `liboqs`.
   même dossier passent l'une après l'autre ; elles pouvaient laisser la clé privée de
   l'une avec la clé publique de l'autre. Après un arrêt brutal (`kill`, coupure), il peut
   rester des fichiers `cheetahpki-*.tmp`, aussi protégés que les clés : les supprimer.
-- Le fichier de clé publique et les certificats ne suivent plus un lien symbolique.
+- Le fichier de clé publique, les certificats et les CRL ne suivent plus un lien
+  symbolique : le lien est remplacé par le fichier. Une CRL n'est plus jamais lisible à
+  moitié écrite, et l'ancienne reste en place si l'écriture échoue. Un fichier remplacé
+  garde son mode (644 par exemple), mais pas son propriétaire ni, sous Windows, une liste
+  d'accès posée à la main : donner ces droits sur le dossier.
 - `checkOCSPStatus` accepte une signature RSA-PSS avec SHA-256, SHA-384 ou SHA-512.
   SHA-1 reste refusé, y compris dans MGF1.
 

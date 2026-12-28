@@ -1,8 +1,12 @@
 """Certificats écrits sur disque : nom tiré de `pseudo` sans chemin, rien d'écrasé."""
+import errno
 import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
+
+from cryptography import x509
 
 import cheetahpki as pki
 
@@ -10,6 +14,55 @@ SUJET = dict(company="ACME", department="", city="", region="", country_code="TG
              email="", valid_days=10)
 RACINE = dict(pseudo="Racine", company="ACME", city="", region="", country_code="TG",
               email="", valid_days=30)
+
+
+class CRL(unittest.TestCase):
+    def setUp(self):
+        temporaire = tempfile.TemporaryDirectory()
+        self.addCleanup(temporaire.cleanup)
+        self.racine = Path(temporaire.name)
+        privee = pki.generateKeyPairBytes(algorithm="EC")[0]
+        (self.racine / "ca.key").write_bytes(privee)
+        (self.racine / "ca.pem").write_bytes(
+            pki.createSelfSignedRootCertFromBytes(private_key_pem=privee, **RACINE))
+        self.sortie = self.racine / "crl"
+        self.sortie.mkdir()
+
+    def emettre(self, numero):
+        return Path(pki.generateCRL(str(self.racine / "ca.pem"), str(self.racine / "ca.key"), [],
+                                    numero, output_folder=str(self.sortie),
+                                    output_filename="ca")[0])
+
+    def numero(self, chemin):
+        crl = x509.load_pem_x509_crl(chemin.read_bytes())
+        return crl.extensions.get_extension_for_class(x509.CRLNumber).value.crl_number
+
+    def test_ecriture_ratee_garde_la_crl_precedente(self):
+        chemin = self.emettre(1)
+        with mock.patch("os.fsync", side_effect=OSError(errno.ENOSPC, "disque plein")), \
+                mock.patch("os.replace", side_effect=OSError(errno.ENOSPC, "disque plein")), \
+                self.assertRaisesRegex(pki.CertificateSaveError, "disque plein"):
+            self.emettre(2)
+        self.assertEqual(self.numero(chemin), 1)
+        self.assertEqual(os.listdir(self.sortie), ["ca.pem"])
+        self.assertEqual(self.numero(self.emettre(2)), 2)  # toujours remplacée sans le demander
+
+    @unittest.skipIf(os.name == "nt", "droits POSIX")
+    def test_droits_de_la_crl_gardes(self):
+        """Lue par un serveur web, elle doit le rester quel que soit l'umask."""
+        self.emettre(1).chmod(0o644)
+        self.addCleanup(os.umask, os.umask(0o077))
+        self.assertEqual(self.emettre(2).stat().st_mode & 0o777, 0o644)
+
+    @unittest.skipIf(os.name == "nt", "lien symbolique : droit particulier sous Windows")
+    def test_lien_symbolique_non_suivi(self):
+        cible = self.racine / "ailleurs"
+        cible.write_bytes(b"intact")
+        (self.sortie / "ca.pem").symlink_to(cible)
+        chemin = self.emettre(1)
+        self.assertEqual(cible.read_bytes(), b"intact")
+        self.assertFalse(chemin.is_symlink())
+        self.assertEqual(self.numero(chemin), 1)
 
 
 class Certificats(unittest.TestCase):
