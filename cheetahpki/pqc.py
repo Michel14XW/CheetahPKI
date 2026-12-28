@@ -825,6 +825,10 @@ def load_mldsa_private_key(pem: bytes, password: Optional[str]):
     algorithm, raw_secret = load_pqc_private_key_pem(pem, password)
     if algorithm == _FALLBACK_ALGORITHM and len(raw_secret) == _FALLBACK_SECRET_SIZE:
         raise PrivateKeyLoadError(f"Clé privée {algorithm} {_FALLBACK_REFUSED}")
+    if algorithm in _MLDSA and len(raw_secret) not in (
+            _MLDSA_SEED_SIZE, _MLDSA_EXPANDED_SIZES[algorithm]):
+        raise PrivateKeyLoadError(f"Clé privée {algorithm} de {len(raw_secret)} octets, au lieu "
+                                  f"de {_MLDSA_SEED_SIZE}.")
     if algorithm not in _MLDSA or len(raw_secret) != _MLDSA_SEED_SIZE:
         raise PrivateKeyLoadError(
             f"Clé {algorithm} créée par liboqs : utiliser createSignedCertPQC ou "

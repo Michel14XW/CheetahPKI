@@ -69,6 +69,16 @@ class ClePrivee(unittest.TestCase):
                 self.assertEqual(
                     pki.load_pqc_private_key_pem(pem_prive(nom, contenu, suite=suite))[0], nom)
 
+    def test_graine_d_une_autre_longueur(self):
+        """Le message parlait d'une clé créée par liboqs."""
+        for taille in (0, 31, 33):
+            pem = pem_prive("ML-DSA-65", bytes([0x80, taille]) + bytes(taille))
+            with self.subTest(taille=taille), self.assertRaisesRegex(
+                    PrivateKeyLoadError, f"de {taille} octets, au lieu de 32"):
+                pki.createSelfSignedRootCertFromBytes(
+                    pseudo="CA", company="ACME", city="", region="", country_code="TG", email="",
+                    valid_days=9, private_key_pem=pem)
+
     def test_graine_et_forme_developpee_differentes(self):
         """Seuls le début et l'empreinte de la clé publique sont comparés : reste à zéro ici."""
         def developpee(publique, taille):
