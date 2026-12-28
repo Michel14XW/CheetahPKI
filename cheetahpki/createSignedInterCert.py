@@ -13,8 +13,8 @@ from .exceptions import (
     CertificateLoadError,
 )
 from ._keyfiles import certificate_path, default_certificate_name, save_certificate
-from ._load import (NO_HASH_KEYS, check_ca_key, hide_received_text, load_certificate,
-                    load_private_key, load_public_key, read_file)
+from ._load import (NO_HASH_KEYS, authority_key_identifier, check_ca_key, hide_received_text,
+                    load_certificate, load_private_key, load_public_key, read_file)
 from ._name import is_valid_email, build_subject_name, build_san_general_names
 from .extensions import merge_extensions
 
@@ -120,7 +120,7 @@ def createSignedInterCertFromBytes(
             encipher_only=False, decipher_only=False,
         ), True),
         (x509.SubjectKeyIdentifier.from_public_key(public_key), False),
-        (x509.AuthorityKeyIdentifier.from_issuer_public_key(ca_private_key.public_key()), False),
+        (authority_key_identifier(ca_cert, ca_private_key.public_key()), False),
     ]
 
     # SAN — posé uniquement s'il contient au moins un GeneralName.

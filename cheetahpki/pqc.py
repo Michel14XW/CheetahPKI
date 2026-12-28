@@ -68,8 +68,8 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import mldsa
 
 from ._keyfiles import check_password
-from ._load import (CA_KEY_MISMATCH, check_ca_key, hide_received_text, load_certificate,
-                    load_private_key, load_public_key, parse_ip, reason)
+from ._load import (CA_KEY_MISMATCH, ca_key_identifier, check_ca_key, hide_received_text,
+                    load_certificate, load_private_key, load_public_key, parse_ip, reason)
 from .exceptions import (
     CertificateSigningError,
     KeyPairGenerationError,
@@ -1375,21 +1375,8 @@ def createSignedCertHybrid(
     ca_cert = load_certificate(ca_cert_pem, "Certificat de la CA")
     issuer_name = ca_cert.subject.public_bytes()  # Name DER de l'émetteur
 
-    # AuthorityKeyIdentifier : keyIdentifier de la CA. On lit son extension SKI ;
-    # à défaut on le calcule depuis sa clé publique (CA classique).
-    ca_ski = None
-    try:
-        ca_ski = ca_cert.extensions.get_extension_for_class(
-            x509.SubjectKeyIdentifier).value.digest
-    except Exception:
-        try:
-            ca_spki_der = ca_cert.public_key().public_bytes(
-                encoding=serialization.Encoding.DER,
-                format=serialization.PublicFormat.SubjectPublicKeyInfo,
-            )
-            ca_ski = _ski_from_spki(ca_spki_der)
-        except Exception:
-            ca_ski = None
+    # Le SKI du certificat de la CA ; à défaut, calculé depuis sa clé publique.
+    ca_ski = ca_key_identifier(ca_cert) or _ski_from_spki(_spki_of_certificate(ca_cert))
 
     subject_spki = _spki_from_any_pem(subject_public_key_pem)
     serial = serial_number if serial_number is not None else int.from_bytes(os.urandom(8), "big") | 1
@@ -1475,7 +1462,9 @@ def createSignedCertPQC(
         ca_algorithm: algorithme de la clé CA (canonique ou alias). `ValueError`
             si la clé fournie est d'un autre algorithme.
         ca_key_password: mot de passe de la clé CA si chiffrée.
-        ca_public_key_pem: clé publique de la CA (pour l'AuthorityKeyIdentifier).
+        ca_public_key_pem: clé publique de la CA (pour l'AuthorityKeyIdentifier, calculé
+            comme le font les CA de ce paquet). CA créée par un autre logiciel : utiliser
+            `createSignedCertHybrid`, qui lit l'identifiant dans son certificat.
         is_ca / path_length: pour émettre un certificat intermédiaire.
         serial_number: numéro de série (aléatoire 64 bits si absent).
 

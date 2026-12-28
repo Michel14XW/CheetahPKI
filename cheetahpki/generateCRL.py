@@ -45,7 +45,8 @@ from .exceptions import (
 )
 
 from ._keyfiles import write_file
-from ._load import NO_HASH_KEYS, check_ca_key, load_certificate, load_private_key, read_file, system_reason
+from ._load import (NO_HASH_KEYS, authority_key_identifier, check_ca_key, load_certificate,
+                    load_private_key, read_file, system_reason)
 
 # Mapping str → x509.ReasonFlags (RFC 5280 §5.3.1)
 _REASON_MAP = {
@@ -174,7 +175,7 @@ def generateCRL(
     builder = builder.add_extension(
         x509.CRLNumber(crl_number), critical=False,
     ).add_extension(
-        x509.AuthorityKeyIdentifier.from_issuer_public_key(ca_private_key.public_key()),
+        authority_key_identifier(ca_cert, ca_private_key.public_key()),
         critical=False,
     )
 

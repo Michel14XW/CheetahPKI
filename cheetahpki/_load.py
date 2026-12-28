@@ -143,6 +143,26 @@ def check_ca_key(ca_cert, ca_private_key) -> None:
         raise CertificateSigningError(CA_KEY_MISMATCH)
 
 
+def ca_key_identifier(ca_cert):
+    """Identifiant de clé (SKI) écrit dans le certificat de la CA, ou None s'il n'y en a pas."""
+    try:
+        return ca_cert.extensions.get_extension_for_class(x509.SubjectKeyIdentifier).value.digest
+    except Exception:  # absent, ou autre extension que `cryptography` refuse de lire
+        return None
+
+
+def authority_key_identifier(ca_cert, ca_public_key) -> x509.AuthorityKeyIdentifier:
+    """Le même identifiant que dans le certificat de la CA (RFC 5280 §4.2.1.1).
+
+    Une autre CA peut le calculer autrement qu'ici. S'il diffère, OpenSSL ne trouve pas
+    l'émetteur du certificat ou de la CRL.
+    """
+    identifier = ca_key_identifier(ca_cert)
+    if identifier:
+        return x509.AuthorityKeyIdentifier(identifier, None, None)
+    return x509.AuthorityKeyIdentifier.from_issuer_public_key(ca_public_key)
+
+
 def read_file(path, label: str, error=None) -> bytes:
     """Contenu de `path`. Fichier absent : `error`, ou à défaut `FileNotFoundError`.
 

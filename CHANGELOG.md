@@ -45,6 +45,11 @@ Ferme les quatre défauts post-quantiques annoncés dans la 0.0.25. Guide : « P
 - **`getCertificateInfo` plantait sur tout certificat qui a un nom DNS**
   (`AttributeError`). **La 0.0.25 et les versions d'avant ont ce défaut** : passer à la
   0.1.0 pour lire ces certificats.
+- **CA créée par un autre logiciel** : si l'identifiant de clé (SKI) de son certificat n'est
+  pas le SHA-1 de sa clé, OpenSSL refusait les certificats et les CRL
+  (« unable to get local issuer certificate », « unable to get certificate CRL »).
+  L'identifiant est maintenant repris du certificat de la CA. **Les versions précédentes
+  ont ce défaut.** Rien ne change pour les CA créées par CheetahPKI.
 - Mauvais mot de passe : une fois sur 256, l'erreur disait « contenu illisible ». Elle dit
   toujours « mot de passe incorrect ou clé abîmée ». Une telle clé n'a jamais été acceptée.
 - `parseCsr` rendait les adresses IP sous la forme `<IPAddress(value=10.0.0.5)>`. Il rend
