@@ -52,6 +52,7 @@ Ferme les quatre défauts post-quantiques annoncés dans la 0.0.25. Guide : « P
   ont ce défaut.** Rien ne change pour les CA créées par CheetahPKI.
 - `get_owner` et `get_owner_from_bytes` plantaient (`IndexError`) sur un certificat sans nom
   commun. Ils rendent `""`.
+- `generateCsr` levait `ValueError` sans `alt_names` ni `ip_addresses`, pourtant facultatifs.
 - Mauvais mot de passe : une fois sur 256, l'erreur disait « contenu illisible ». Elle dit
   toujours « mot de passe incorrect ou clé abîmée ». Une telle clé n'a jamais été acceptée.
 - `parseCsr` rendait les adresses IP sous la forme `<IPAddress(value=10.0.0.5)>`. Il rend

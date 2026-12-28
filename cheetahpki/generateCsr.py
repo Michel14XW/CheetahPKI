@@ -63,8 +63,8 @@ def generateCsr(
         alt_name_list.extend(x509.IPAddress(parse_ip(ip)) for ip in ip_addresses)
 
     # Construire les extensions
-    extensions = [
-        x509.SubjectAlternativeName(alt_name_list),
+    extensions = [x509.SubjectAlternativeName(alt_name_list)] if alt_name_list else []
+    extensions += [
         x509.BasicConstraints(ca=False, path_length=None),
         x509.KeyUsage(
             digital_signature=True,
