@@ -112,9 +112,11 @@ Conçue pour être utilisée en backend Django (projet vXtend-PKI v3) mais utili
 | SLH-DSA-SHA2-128f/128s/192f/256f | Haché | 1–5 | FIPS 205 | 🧪 Expérimental |
 | SLH-DSA-SHAKE-128f/256f | Haché | 1–5 | FIPS 205 | 🧪 Expérimental |
 
-> **Production :** installer `liboqs-python` (`pip install liboqs-python`) qui
-> fournit toutes les familles ci-dessus via la bibliothèque C
-> [liboqs](https://openquantumsafe.org/). Sans liboqs, un **fallback Python natif**
+> **Production :** installer d'abord la bibliothèque C
+> [liboqs](https://openquantumsafe.org/), puis `liboqs-python` (voir
+> [Installation](#installation)), qui fournit toutes les familles ci-dessus. Si la
+> bibliothèque C manque, `import cheetahpki` la télécharge et la compile, et peut
+> arrêter le programme. Sans liboqs-python, un **fallback Python natif**
 > couvre **uniquement ML-DSA-65** — il est *interne-cohérent* (sign/verify
 > fonctionnent) mais **non interopérable** et **non audité** : RECHERCHE / DÉMO
 > uniquement, jamais en production. Voir [Post-quantique (0.0.18)](#post-quantique-018).
@@ -149,8 +151,8 @@ from cheetahpki import SUPPORTED_PQC_ALGORITHMS, PQC_ALGORITHMS, PQC_BACKEND
 # Depuis GitHub (branche main)
 pip install git+https://github.com/Michel14XW/cheetahpki.git
 
-# Avec le backend post-quantique de production (liboqs-python ; la bibliothèque
-# C liboqs doit être installée, cf. OQS_INSTALL_PATH), toujours depuis ce dépôt
+# Avec le backend post-quantique de production (liboqs-python), toujours depuis ce
+# dépôt. Installer AVANT la bibliothèque C liboqs 0.17.0 (cf. OQS_INSTALL_PATH)
 pip install "cheetahpki[pqc] @ git+https://github.com/Michel14XW/cheetahpki.git"
 
 # En mode éditable (dev local) + outils de test

@@ -61,6 +61,10 @@ class Versions(unittest.TestCase):
 class Readme(unittest.TestCase):
     """Le paquet n'est installé que depuis ce dépôt, sans étiquette inventée."""
 
+    def test_liboqs_python_jamais_conseille_seul(self):
+        """Sans la bibliothèque C, il la télécharge et la compile pendant l'import."""
+        self.assertNotIn("pip install liboqs-python", lire("README.md"))
+
     def test_commandes_d_installation(self):
         commandes = re.findall(r"^pip install (.+)$", lire("README.md"), re.MULTILINE)
         self.assertTrue(commandes)
