@@ -1,6 +1,6 @@
 # CheetahPKI
 
-**Version** : 0.0.25
+**Version** : 0.1.0
 **Auteur** : Michel KPEKPASSI | [GitHub](https://github.com/Michel14XW/cheetahpki)
 **Licence** : MIT | Python ≥ 3.11
 
