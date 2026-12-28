@@ -231,7 +231,7 @@ priv, pub = generateKeyPair(uid="frank", algorithm="Ed448")
 
 | Paramètre | Type | Défaut | Description |
 |-----------|------|--------|-------------|
-| `uid` | str | — | Identifiant unique du propriétaire (utilisé dans le nom de fichier). |
+| `uid` | str | — | Identifiant unique du propriétaire (utilisé dans le nom de fichier). Lettres, chiffres, espace et `. _ - @ +` ; un chemin est refusé (`ValueError`). |
 | `key_size` | int | 4096 | Taille RSA en bits (ignoré pour EC/Ed*). |
 | `key_directory` | str | `"tmp/keys"` | Répertoire de sortie. |
 | `private_key_password` | str | None | Chiffrement PEM de la clé privée (optionnel). |
@@ -239,6 +239,12 @@ priv, pub = generateKeyPair(uid="frank", algorithm="Ed448")
 | `curve` | str | `"P-256"` | Courbe EC uniquement : `"P-256"`, `"P-384"`, `"P-521"`. |
 
 **Retourne :** `(private_key_path: str, public_key_path: str)`
+
+**Droits des fichiers :** la clé privée n'est lisible que par le compte qui l'a
+créée, dès la création du fichier : mode 600, ou liste d'accès fermée sous Windows
+(propriétaire, système, administrateurs). Le dossier est en mode 700 s'il est créé
+par la fonction. Un disque sans droits d'accès (FAT, certains partages réseau)
+n'offre pas cette protection. Sans mot de passe, un `UserWarning` est émis.
 
 **Format des clés générées :**
 - RSA → PEM `TraditionalOpenSSL` (compatibilité OpenSSL maximale).

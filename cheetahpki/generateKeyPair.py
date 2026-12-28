@@ -1,10 +1,12 @@
 import os
-from dataclasses import dataclass
+import warnings
+from dataclasses import dataclass, field
 
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa, ec
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.asymmetric.ed448 import Ed448PrivateKey
+from ._keyfiles import check_uid, make_private_directory, write_private_file
 from .exceptions import (KeySaveError,
                          InvalidKeySizeError, KeyPairGenerationError,
                          DirectoryCreationError, UnsupportedAlgorithmError)
@@ -19,6 +21,8 @@ class KeyPairResult:
     l'état de chiffrement de la clé privée (`is_password_protected`) et son
     empreinte SHA-256 sans devoir recharger la clé.
 
+    La clé privée n'apparaît pas dans `repr()`, pour ne pas finir dans un journal.
+
     Attributes:
         private_key_pem (bytes): clé privée PEM (chiffrée si mot de passe fourni).
         public_key_pem (bytes): clé publique PEM (SubjectPublicKeyInfo).
@@ -29,7 +33,7 @@ class KeyPairResult:
             au format hex-majuscules séparé par ":".
     """
 
-    private_key_pem: bytes
+    private_key_pem: bytes = field(repr=False)
     public_key_pem: bytes
     key_algorithm: str
     key_size_or_curve: str
@@ -48,8 +52,14 @@ def generateKeyPair(uid: str, key_size: int = 4096, key_directory: str = "tmp/ke
     """
     Génère une paire de clés et les enregistre dans un sous-dossier avec l'UID du propriétaire.
 
+    Le fichier de clé privée n'est lisible que par le compte qui l'a créé (mode 600 ;
+    sous Windows, liste d'accès limitée au propriétaire, au système et aux
+    administrateurs). Le dossier, s'il est créé ici, est en mode 700. Un disque sans
+    droits d'accès (FAT, certains partages réseau) n'offre pas cette protection.
+
     Args:
-        uid (str): Identifiant unique pour le propriétaire des clés.
+        uid (str): Identifiant unique pour le propriétaire des clés. Lettres, chiffres,
+            espace et . _ - @ + ; un chemin est refusé.
         key_size (int): Taille des clés RSA en bits (ignoré pour EC/Ed25519/Ed448). Défaut : 4096.
         key_directory (str): Chemin où les clés seront enregistrées. Défaut : "tmp/keys".
         private_key_password (str, optional): Mot de passe pour chiffrer la clé privée.
@@ -65,11 +75,15 @@ def generateKeyPair(uid: str, key_size: int = 4096, key_directory: str = "tmp/ke
         UnsupportedAlgorithmError: Si l'algorithme ou la courbe n'est pas supporté(e).
         KeySaveError: Si une erreur survient lors de l'écriture des fichiers.
         KeyPairGenerationError: Si la génération de la paire de clés échoue.
+        ValueError: Si `uid` contient un chemin ou un caractère refusé.
+
+    Warns:
+        UserWarning: Si la clé est enregistrée sans mot de passe.
     """
+    uid = check_uid(uid)
 
     try:
-        if not os.path.exists(key_directory):
-            os.makedirs(key_directory)
+        make_private_directory(key_directory)
     except OSError as e:
         raise DirectoryCreationError(f"Erreur lors de la création du répertoire {key_directory}: {e}")
 
@@ -117,15 +131,22 @@ def generateKeyPair(uid: str, key_size: int = 4096, key_directory: str = "tmp/ke
         else serialization.PrivateFormat.PKCS8
     )
 
+    if not private_key_password:
+        warnings.warn(
+            "Clé privée enregistrée sans mot de passe : quiconque lit le fichier peut "
+            "l'utiliser. Fournir `private_key_password` pour la chiffrer.",
+            UserWarning,
+            stacklevel=2,
+        )
+
     private_key_filename = os.path.join(key_directory, f"{uid}_private_key.pem")
     try:
-        with open(private_key_filename, "wb") as f:
-            f.write(private_key.private_bytes(
-                encoding=serialization.Encoding.PEM,
-                format=private_format,
-                encryption_algorithm=encryption_algorithm
-            ))
-    except IOError as e:
+        write_private_file(private_key_filename, private_key.private_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=private_format,
+            encryption_algorithm=encryption_algorithm
+        ))
+    except OSError as e:
         raise KeySaveError(f"Erreur lors de l'enregistrement de la clé privée dans {private_key_filename}: {e}")
 
     public_key = private_key.public_key()

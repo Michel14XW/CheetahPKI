@@ -10,13 +10,22 @@ L'historique jusqu'à la 0.0.24 est dans le `README.md`.
   fournie n'a pas émis le certificat, ou quand l'adresse n'est ni `http` ni `https`.
   Avant, une réponse falsifiée était acceptée. Aucune option ne désactive ces
   contrôles. Si le répondeur n'envoie pas son certificat : `responder_cert_pem`.
+- **Fichiers de clés** : la clé privée écrite par `generateKeyPair` n'est lisible que
+  par le compte qui l'a créée (mode 600, liste d'accès fermée sous Windows), et le
+  dossier créé est en mode 700. Un service qui lit ces fichiers, clé publique
+  comprise, sous un autre compte doit recevoir les droits explicitement.
+- **`uid`** : lettres, chiffres, espace et `. _ - @ +`. Un chemin lève `ValueError`.
+  Pour ranger par dossier, utiliser `key_directory`.
 
 ### Ajouts
+- `UserWarning` quand `generateKeyPair` enregistre une clé sans mot de passe.
 - Tests de référence du comportement de la 0.0.24, avec un répondeur OCSP local.
 - Tests automatiques sur GitHub (Linux et Windows, Python 3.11 à 3.13) et `pip-audit`.
 - `checkOCSPStatus` : `responder_cert_pem`, `max_age_seconds`, `clock_skew_seconds`.
 
 ### Changements
+- La clé privée n'apparaît plus dans l'affichage de `KeyPairResult` et de
+  `PQCKeyPairResult`.
 - Clés post-quantiques avec mot de passe : 600 000 tours PBKDF2 (200 000 avant).
   Les anciennes clés restent lisibles. À la lecture, moins de 100 000 ou plus de
   5 000 000 tours : `PrivateKeyLoadError`.

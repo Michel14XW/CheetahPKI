@@ -59,7 +59,7 @@ import ipaddress
 import logging
 import os
 import struct
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional, Tuple
 
 from .exceptions import (
@@ -665,7 +665,8 @@ class PQCKeyPairResult:
     """Résultat d'une génération de paire de clés post-quantique.
 
     Champs alignés sur `cheetahpki.KeyPairResult` (classique) pour faciliter
-    l'intégration côté Django (modèle KeyPair de vXtend-PKI).
+    l'intégration côté Django (modèle KeyPair de vXtend-PKI). Les clés privées
+    n'apparaissent pas dans `repr()`, pour ne pas finir dans un journal.
 
     Attributes:
         private_key_pem (bytes): PKCS#8 PEM (ou conteneur chiffré si mot de passe).
@@ -680,7 +681,7 @@ class PQCKeyPairResult:
         raw_secret_key (bytes): clé secrète brute (NE PAS persister hors Vault).
     """
 
-    private_key_pem: bytes
+    private_key_pem: bytes = field(repr=False)
     public_key_pem: bytes
     key_algorithm: str
     key_size_or_curve: str
@@ -689,7 +690,7 @@ class PQCKeyPairResult:
     backend: str
     is_experimental: bool
     raw_public_key: bytes
-    raw_secret_key: bytes
+    raw_secret_key: bytes = field(repr=False)
 
 
 def generateKeyPairPQC(
