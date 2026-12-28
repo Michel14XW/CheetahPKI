@@ -15,6 +15,7 @@ from .exceptions import (
     CertificateLoadError,
     CertificateSaveError,
 )
+from ._load import load_certificate, load_private_key, load_public_key, read_file
 from ._name import is_valid_email, build_subject_name, build_san_general_names
 from .extensions import merge_extensions
 
@@ -88,23 +89,10 @@ def createSignedInterCertFromBytes(
     if valid_days <= 0:
         raise ValueError("La durée de validité doit être positive.")
 
-    try:
-        public_key = serialization.load_pem_public_key(public_key_pem)
-    except Exception as e:
-        raise PublicKeyLoadError(f"Erreur lors du chargement de la clé publique : {e}")
-
-    try:
-        ca_cert = x509.load_pem_x509_certificate(ca_cert_pem)
-    except Exception as e:
-        raise CertificateLoadError(f"Erreur lors du chargement du certificat de la CA : {e}")
-
-    try:
-        ca_private_key = serialization.load_pem_private_key(
-            ca_private_key_pem,
-            password=ca_key_password.encode() if ca_key_password else None,
-        )
-    except Exception as e:
-        raise PrivateKeyLoadError(f"Erreur lors du chargement de la clé privée de la CA : {e}")
+    public_key = load_public_key(public_key_pem, "Clé publique", PublicKeyLoadError)
+    ca_cert = load_certificate(ca_cert_pem, "Certificat de la CA", CertificateLoadError)
+    ca_private_key = load_private_key(
+        ca_private_key_pem, ca_key_password, "Clé privée de la CA", PrivateKeyLoadError)
 
     subject = build_subject_name(
         country_code=country_code, region=region, city=city,
@@ -216,29 +204,10 @@ def createSignedInterCert(
     ca_cert_path = os.path.abspath(ca_cert_path)
     output_folder = os.path.abspath(output_folder)
 
-    try:
-        with open(public_key_path, "rb") as f:
-            public_key_pem = f.read()
-    except FileNotFoundError:
-        raise PublicKeyFileNotFoundError(
-            f"Le fichier de clé publique est introuvable : {public_key_path}"
-        )
-
-    try:
-        with open(ca_cert_path, "rb") as f:
-            ca_cert_pem = f.read()
-    except FileNotFoundError:
-        raise CertificateLoadError(
-            f"Le fichier de certificat de la CA intermédiaire est introuvable : {ca_cert_path}"
-        )
-
-    try:
-        with open(ca_private_key_path, "rb") as f:
-            ca_private_key_pem = f.read()
-    except FileNotFoundError:
-        raise PrivateKeyFileNotFoundError(
-            f"Le fichier de clé privée de la CA intermédiaire est introuvable : {ca_private_key_path}"
-        )
+    public_key_pem = read_file(public_key_path, "Clé publique", PublicKeyFileNotFoundError)
+    ca_cert_pem = read_file(ca_cert_path, "Certificat de la CA", CertificateLoadError)
+    ca_private_key_pem = read_file(
+        ca_private_key_path, "Clé privée de la CA", PrivateKeyFileNotFoundError)
 
     cert_pem = createSignedInterCertFromBytes(
         public_key_pem=public_key_pem,

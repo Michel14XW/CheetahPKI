@@ -35,6 +35,7 @@ from typing import Optional, Tuple
 
 from cryptography import x509
 
+from ._load import load, read_file
 from .exceptions import CertificateFileNotFoundError, CertificateLoadError
 from .generateCRL import _REASON_MAP, CRLRevocationEntry, generateCRL
 
@@ -47,18 +48,10 @@ _REASON_TO_STR = {flag: name for name, flag in _REASON_MAP.items()}
 
 def _load_existing_crl(crl_path: str) -> x509.CertificateRevocationList:
     """Charge une CRL PEM ou DER depuis le disque (auto-détection du format)."""
-    try:
-        with open(crl_path, "rb") as f:
-            data = f.read()
-    except FileNotFoundError:
-        raise CertificateFileNotFoundError(f"CRL existante introuvable : {crl_path}")
-
-    try:
-        if data.lstrip().startswith(b"-----"):
-            return x509.load_pem_x509_crl(data)
-        return x509.load_der_x509_crl(data)
-    except Exception as e:
-        raise CertificateLoadError(f"Impossible de charger la CRL ({crl_path}) : {e}")
+    data = read_file(crl_path, "CRL existante", CertificateFileNotFoundError)
+    is_pem = data.lstrip().startswith(b"-----")
+    return load(x509.load_pem_x509_crl if is_pem else x509.load_der_x509_crl, data,
+                f"CRL existante ({crl_path})", CertificateLoadError)
 
 
 def _entries_from_crl(crl: x509.CertificateRevocationList) -> list:

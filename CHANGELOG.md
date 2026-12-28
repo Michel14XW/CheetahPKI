@@ -30,6 +30,13 @@ L'historique jusqu'à la 0.0.24 est dans le `README.md`.
 - Une archive `.tar.gz` du dépôt installait le code de la 0.0.19, faille OCSP comprise,
   sous le numéro 0.0.24 : `build/` était suivi par git.
 
+- **Clé privée dans les messages d'erreur** : un PEM sur une seule ligne, mal coupé, ou
+  donné à la place d'un chemin pouvait se retrouver en entier dans l'erreur, donc dans
+  un journal. Toutes les fonctions qui lisent une clé, un certificat, une demande ou une
+  CRL donnent maintenant un motif fixe. Les types d'exception ne changent pas ; un
+  programme qui cherche un texte précis dans le message doit être adapté.
+- Une clé post-quantique en PEM sur une seule ligne est lue, comme les autres clés.
+
 ### Ajouts
 - `NO_EXTENDED_KEY_USAGE`.
 - `UserWarning` quand `generateKeyPair` enregistre une clé sans mot de passe.

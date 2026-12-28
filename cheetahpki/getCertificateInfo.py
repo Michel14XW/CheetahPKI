@@ -24,6 +24,7 @@ from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurvePublicKey
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from cryptography.hazmat.primitives.asymmetric.ed448 import Ed448PublicKey
 
+from ._load import load_certificate, read_file
 from .exceptions import (
     CertificateFileNotFoundError,
     CertificateFileEmptyError,
@@ -161,19 +162,11 @@ def getCertificateInfo(cert_pem_path: str) -> dict:
         CertificateFileEmptyError: Si le fichier est vide.
         CertificateLoadError: Si le certificat ne peut pas être chargé.
     """
-    try:
-        with open(cert_pem_path, "rb") as f:
-            data = f.read()
-    except FileNotFoundError:
-        raise CertificateFileNotFoundError(f"Fichier certificat introuvable : {cert_pem_path}")
-
+    data = read_file(cert_pem_path, "Certificat", CertificateFileNotFoundError)
     if not data:
         raise CertificateFileEmptyError(f"Fichier certificat vide : {cert_pem_path}")
 
-    try:
-        cert = x509.load_pem_x509_certificate(data)
-    except Exception as e:
-        raise CertificateLoadError(f"Impossible de charger le certificat ({cert_pem_path}) : {e}")
+    cert = load_certificate(data, f"Certificat ({cert_pem_path})", CertificateLoadError)
 
     public_key = cert.public_key()
     key_algorithm, key_size_or_curve = _key_algorithm_and_size(public_key)

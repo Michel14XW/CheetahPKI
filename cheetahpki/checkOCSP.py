@@ -53,6 +53,7 @@ from cryptography.x509 import ocsp
 from cryptography.x509.ocsp import OCSPResponseStatus, OCSPCertStatus
 from cryptography.x509.oid import ExtendedKeyUsageOID, SignatureAlgorithmOID
 
+from ._load import load_certificate
 from .exceptions import OCSPCheckError
 
 __all__ = ("checkOCSPStatus",)
@@ -264,22 +265,12 @@ def checkOCSPStatus(
     if scheme not in ("http", "https"):
         raise OCSPCheckError("URL OCSP refusée : seuls http et https sont acceptés.")
 
-    try:
-        cert = x509.load_pem_x509_certificate(cert_pem)
-    except Exception as exc:
-        raise OCSPCheckError(f"Certificat à vérifier illisible : {exc}") from exc
-
-    try:
-        issuer = x509.load_pem_x509_certificate(ca_cert_pem)
-    except Exception as exc:
-        raise OCSPCheckError(f"Certificat CA émetteur illisible : {exc}") from exc
-
+    cert = load_certificate(cert_pem, "Certificat à vérifier", OCSPCheckError)
+    issuer = load_certificate(ca_cert_pem, "Certificat de la CA émettrice", OCSPCheckError)
     responder_cert = None
     if responder_cert_pem is not None:
-        try:
-            responder_cert = x509.load_pem_x509_certificate(responder_cert_pem)
-        except Exception as exc:
-            raise OCSPCheckError(f"Certificat du répondeur illisible : {exc}") from exc
+        responder_cert = load_certificate(
+            responder_cert_pem, "Certificat du répondeur", OCSPCheckError)
 
     try:
         cert.verify_directly_issued_by(issuer)

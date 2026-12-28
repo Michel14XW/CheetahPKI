@@ -46,6 +46,8 @@ from .exceptions import (
     PrivateKeyLoadError,
 )
 
+from ._load import load_certificate, load_private_key, read_file
+
 # Mapping str → x509.ReasonFlags (RFC 5280 §5.3.1)
 _REASON_MAP = {
     "unspecified": x509.ReasonFlags.unspecified,
@@ -127,29 +129,14 @@ def generateCRL(
         CertificateSaveError: Si l'écriture de la CRL échoue.
     """
     # 1. Charger le certificat de la CA
-    try:
-        with open(ca_cert_path, "rb") as f:
-            ca_cert = x509.load_pem_x509_certificate(f.read())
-    except FileNotFoundError:
-        raise CertificateFileNotFoundError(f"Certificat CA introuvable : {ca_cert_path}")
-    except Exception as e:
-        raise CertificateLoadError(f"Impossible de charger le certificat CA ({ca_cert_path}) : {e}")
+    ca_cert = load_certificate(
+        read_file(ca_cert_path, "Certificat de la CA", CertificateFileNotFoundError),
+        f"Certificat de la CA ({ca_cert_path})", CertificateLoadError)
 
     # 2. Charger la clé privée de la CA
-    try:
-        with open(ca_private_key_path, "rb") as f:
-            ca_private_key = serialization.load_pem_private_key(
-                f.read(),
-                password=ca_key_password.encode() if ca_key_password else None,
-            )
-    except FileNotFoundError:
-        raise PrivateKeyFileNotFoundError(
-            f"Clé privée CA introuvable : {ca_private_key_path}"
-        )
-    except Exception as e:
-        raise PrivateKeyLoadError(
-            f"Impossible de charger la clé privée CA ({ca_private_key_path}) : {e}"
-        )
+    ca_private_key = load_private_key(
+        read_file(ca_private_key_path, "Clé privée de la CA", PrivateKeyFileNotFoundError),
+        ca_key_password, f"Clé privée de la CA ({ca_private_key_path})", PrivateKeyLoadError)
 
     # 3. Construire la CRL
     now = datetime.datetime.now(datetime.timezone.utc)

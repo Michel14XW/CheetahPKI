@@ -12,6 +12,7 @@ from .exceptions import (
     PrivateKeyLoadError,
     CertificateSaveError,
 )
+from ._load import load_private_key, read_file
 from ._name import is_valid_email, build_subject_name
 
 
@@ -84,13 +85,8 @@ def createSelfSignedRootCertFromBytes(
     """
     _validate_root_inputs(pseudo, company, email, valid_days)
 
-    try:
-        private_key = serialization.load_pem_private_key(
-            private_key_pem,
-            password=key_password.encode() if key_password else None,
-        )
-    except (ValueError, TypeError) as e:
-        raise PrivateKeyLoadError(f"Échec du chargement de la clé privée : {e}")
+    private_key = load_private_key(
+        private_key_pem, key_password, "Clé privée", PrivateKeyLoadError)
 
     subject = issuer = build_subject_name(
         country_code=country_code, region=region, city=city,
@@ -152,13 +148,7 @@ def createSelfSignedRootCert(
     Pour une variante sans filesystem, voir `createSelfSignedRootCertFromBytes`.
     """
     private_key_path = os.path.abspath(private_key_path)
-    try:
-        with open(private_key_path, "rb") as private_key_file:
-            private_key_pem = private_key_file.read()
-    except FileNotFoundError:
-        raise PrivateKeyFileNotFoundError(
-            f"Le fichier de clé privée est introuvable au chemin spécifié : {private_key_path}"
-        )
+    private_key_pem = read_file(private_key_path, "Clé privée", PrivateKeyFileNotFoundError)
 
     cert_pem = createSelfSignedRootCertFromBytes(
         pseudo=pseudo,

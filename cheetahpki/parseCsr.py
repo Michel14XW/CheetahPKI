@@ -3,6 +3,8 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.x509.oid import NameOID
 import ipaddress
 
+from ._load import load, read_file
+
 def parseCsr(csr_file_path: str) -> dict:
     """
     Analyse un fichier CSR au format PEM et extrait les informations nécessaires pour createSignedCert.
@@ -13,8 +15,8 @@ def parseCsr(csr_file_path: str) -> dict:
     Returns:
         dict: Dictionnaire contenant les informations du CSR.
     """
-    with open(csr_file_path, "rb") as csr_file:
-        csr = x509.load_pem_x509_csr(csr_file.read())
+    csr = load(x509.load_pem_x509_csr, read_file(csr_file_path, "Demande de certificat"),
+               "Demande de certificat")
 
     # Récupérer les informations du sujet
     subject_info = {attr.oid._name: attr.value for attr in csr.subject}

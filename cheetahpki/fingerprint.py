@@ -1,7 +1,7 @@
 from cryptography.hazmat.primitives import hashes
-from cryptography import x509
 from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.serialization import load_pem_public_key
+
+from ._load import load_certificate, load_public_key, read_file
 
 
 def _format_fingerprint(digest: bytes) -> str:
@@ -19,7 +19,7 @@ def getPublicKeyFingerprintFromBytes(public_key_pem: bytes) -> str:
     Returns:
         str: Empreinte SHA-256 au format hex-majuscules séparé par ":".
     """
-    public_key = load_pem_public_key(public_key_pem)
+    public_key = load_public_key(public_key_pem, "Clé publique")
     public_key_der = public_key.public_bytes(
         encoding=serialization.Encoding.DER,
         format=serialization.PublicFormat.SubjectPublicKeyInfo,
@@ -39,9 +39,7 @@ def getPublicKeyFingerprint(public_key_pem_path: str) -> str:
     Returns:
         str: Empreinte SHA-256 de la clé publique.
     """
-    with open(public_key_pem_path, "rb") as file:
-        public_key_pem = file.read()
-    return getPublicKeyFingerprintFromBytes(public_key_pem)
+    return getPublicKeyFingerprintFromBytes(read_file(public_key_pem_path, "Clé publique"))
 
 
 def getCertificateFingerprintFromBytes(certificate_pem: bytes) -> str:
@@ -54,7 +52,7 @@ def getCertificateFingerprintFromBytes(certificate_pem: bytes) -> str:
     Returns:
         str: Empreinte SHA-256 au format hex-majuscules séparé par ":".
     """
-    certificate = x509.load_pem_x509_certificate(certificate_pem)
+    certificate = load_certificate(certificate_pem, "Certificat")
     return _format_fingerprint(certificate.fingerprint(hashes.SHA256()))
 
 
@@ -68,6 +66,4 @@ def getCertificateFingerprint(certificate_pem_path: str) -> str:
     Returns:
         str: Empreinte SHA-256 du certificat.
     """
-    with open(certificate_pem_path, "rb") as file:
-        certificate_pem = file.read()
-    return getCertificateFingerprintFromBytes(certificate_pem)
+    return getCertificateFingerprintFromBytes(read_file(certificate_pem_path, "Certificat"))
