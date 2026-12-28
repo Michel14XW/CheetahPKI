@@ -50,7 +50,8 @@ jobs:
 
   liboqs:
     timeout-minutes: 30
-    runs-on: ubuntu-latest
+    # Version fixe, et non `latest` : ses tests demandent OpenSSL 3.5, fourni par Ubuntu 26.04.
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -73,7 +74,8 @@ jobs:
       - name: Vérifier qu'OpenSSL connaît ML-DSA, sinon ses contrôles seraient ignorés
         run: |
           openssl version
-          openssl genpkey -algorithm ML-DSA-65 -out /dev/null
+          openssl genpkey -algorithm ML-DSA-65 -out /dev/null ||
+            { echo "::error::OpenSSL 3.5 ou plus est nécessaire, voir la version ci-dessus."; exit 1; }
       - run: python -m pytest tests/ -q
 
   dependances:
