@@ -348,6 +348,26 @@ class FichiersDeCles(unittest.TestCase):
                     verrou.unlink()
                 self.verifier_paire()
 
+    @unittest.skipUnless(hasattr(os, "fork"), "fork : pas sous Windows")
+    def test_verrou_rendu_malgre_un_processus_fils(self):
+        """Un fils créé pendant l'écriture gardait le verrou jusqu'à sa propre fin."""
+        os.makedirs(self.dossier)
+        lecture, ecriture = os.pipe()
+        with _keyfiles._lock(self.dossier):
+            fils = os.fork()
+            if not fils:
+                os.close(ecriture)
+                os.read(lecture, 1)  # vit jusqu'à la fin du test
+                os._exit(0)
+        try:
+            with mock.patch.object(_keyfiles, "_LOCK_SECONDS", 0.2):
+                self.generer()
+        finally:
+            os.close(ecriture)
+            os.close(lecture)
+            os.waitpid(fils, 0)
+        self.verifier_paire()
+
     def test_appels_simultanes(self):
         """Deux générations du même `uid` : jamais la clé privée de l'une avec l'autre."""
         for tour in range(5):

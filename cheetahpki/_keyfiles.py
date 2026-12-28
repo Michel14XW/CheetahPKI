@@ -318,6 +318,9 @@ def _lock(folder: str):
         yield
     finally:
         if fd >= 0:
+            if sys.platform != "win32":  # un processus fils créé entre-temps le garderait
+                import fcntl
+                fcntl.flock(fd, fcntl.LOCK_UN)
             os.close(fd)
 
 
