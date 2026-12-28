@@ -142,8 +142,9 @@ from cheetahpki import SUPPORTED_PQC_ALGORITHMS, PQC_ALGORITHMS, PQC_BACKEND
 ## Installation
 
 ```bash
-# Depuis GitHub (branche main)
-pip install git+https://github.com/Michel14XW/cheetahpki.git
+# Depuis GitHub, version figée (recommandé : `main` peut contenir des ruptures,
+# voir CHANGELOG.md)
+pip install git+https://github.com/Michel14XW/cheetahpki.git@v0.0.24
 
 # Depuis une archive locale
 pip install dist/cheetahpki-0.0.24.tar.gz
