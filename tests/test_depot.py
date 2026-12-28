@@ -47,6 +47,9 @@ class Versions(unittest.TestCase):
         exigence = re.search(r'install_requires=\["(.+?)"\]', lire("setup.py"))[1]
         self.assertIn(exigence, lire("requirements.txt").splitlines())
         minimum, plafond = re.fullmatch(r"cryptography>=([\d.]+),<(\d+)", exigence).groups()
+        pqc = re.search(r'"pqc": \["(.+?)"\]', lire("setup.py"))[1]
+        self.assertIn(pqc, lire("requirements-pqc.txt").splitlines())
+        self.assertIn(f"`{pqc}`", lire("README.md"))
         ci = lire(".github/workflows/tests.yml")
         self.assertIn(f'"=={minimum}", ">={int(plafond) - 1},<{plafond}"', ci)
         pqc = re.search(r'"pqc": \["(.+?)"\]', lire("setup.py"))[1]

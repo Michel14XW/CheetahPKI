@@ -8,6 +8,10 @@ CheetahPKI est une bibliothèque Python de cryptographie PKI pour générer des 
 
 Conçue pour être utilisée en backend Django (projet vXtend-PKI v3) mais utilisable dans tout projet Python.
 
+> **Nouveau en 0.1.0** — **Post-quantique** : sans `liboqs`, plus aucune clé ni signature
+> sans le demander ; longueur des clés vérifiée ; importer le paquet ne télécharge plus
+> rien. Lire « Ruptures » dans [CHANGELOG.md](CHANGELOG.md) avant de mettre à jour.
+
 > **Nouveau en 0.0.25** — **Corrections de sécurité** : client OCSP, fichiers et mots de
 > passe des clés, messages d'erreur. Certaines changent le comportement : lire
 > « Ruptures » dans [CHANGELOG.md](CHANGELOG.md) avant de mettre à jour.
@@ -112,7 +116,7 @@ Conçue pour être utilisée en backend Django (projet vXtend-PKI v3) mais utili
 | SLH-DSA-SHA2-128f/128s/192f/256f | Haché | 1–5 | FIPS 205 | 🧪 Expérimental |
 | SLH-DSA-SHAKE-128f/256f | Haché | 1–5 | FIPS 205 | 🧪 Expérimental |
 
-> **Production :** installer `liboqs-python` (`pip install liboqs-python`) qui
+> **Production :** installer `liboqs-python` (voir [Installation](#installation)) qui
 > fournit toutes les familles ci-dessus via la bibliothèque C
 > [liboqs](https://openquantumsafe.org/). Sans liboqs, générer une clé ou signer
 > lève `UnsupportedAlgorithmError`. Un **repli en Python** couvre **uniquement
@@ -167,7 +171,7 @@ python -m pytest tests/
 | Type | Paquet | Rôle |
 |------|--------|------|
 | obligatoire | `cryptography>=50.0.0,<52` | Tout le moteur X.509 / clés / CRL / OCSP. Plancher de sécurité : les versions antérieures ont des vulnérabilités connues (pip-audit). Plafond : seules les versions majeures testées (50 et 51) sont acceptées. |
-| optionnel `[pqc]` | `liboqs-python>=0.14` | Backend PQC de production (ML-DSA, Falcon, SLH-DSA). Sans lui : génération et signature PQC refusées, sauf `allow_experimental=True` (ML-DSA-65, R&D). |
+| optionnel `[pqc]` | `liboqs-python>=0.17.0` | Backend PQC de production (ML-DSA, Falcon, SLH-DSA). Sans lui : génération et signature PQC refusées, sauf `allow_experimental=True` (ML-DSA-65, R&D). |
 | optionnel `[test]` | `pytest>=9.0.3` | Suite `tests/`. |
 
 Le client OCSP (`checkOCSPStatus`) n'utilise que la bibliothèque standard (`urllib`).
@@ -749,7 +753,7 @@ cert_pem = createSignedCertPQC(
 
 Dictionnaire `{nom canonique -> métadonnées}` : `oid`, `family`, `type`
 (`lattice`/`hash`), `nist_level`, `fips`, `experimental`, `oqs_names`,
-`aliases`, `summary`. `resolve_pqc_algorithm("Dilithium3")` renvoie
+`aliases`, `summary`, `public_key_size`. `resolve_pqc_algorithm("Dilithium3")` renvoie
 `"ML-DSA-65"` ; `is_pqc_algorithm(name)` teste l'appartenance.
 
 > ⚠ **OID Falcon provisoires** : FN-DSA (FIPS 206) n'est pas finalisé ; les OID
@@ -1005,7 +1009,7 @@ Assainissement des dépendances — aucun changement d'API ni de comportement.
 - **Plancher de sécurité `cryptography>=50.0.0`** (au lieu de `>=43.0.3`) : toutes
   les versions antérieures portent des avis connus (PYSEC-2026-1284/2141/35/3552/
   3553/3554, GHSA-537c-gmf6-5ccf). Suite de tests verte avec 50.0.0 et 50.0.2.
-- **Extras** : `[pqc]` → `liboqs-python>=0.14` (le module `oqs` importé par `pqc`
+- **Extras** : `[pqc]` → `liboqs-python>=0.17.0` (le module `oqs` importé par `pqc`
   n'était déclaré nulle part) ; `[test]` → `pytest>=8`.
 - **Nouveaux fichiers** `requirements.txt` et `requirements-dev.txt`.
 - Classifiers Python 3.12 / 3.13 ajoutés (déjà supportés).

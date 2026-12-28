@@ -33,19 +33,18 @@ L'historique jusqu'à la 0.0.24 est dans le `README.md`.
 ### Ajouts
 - `list_pqc_algorithms()` : clé `experimental`.
 - `PQC_ALGORITHMS` : `public_key_size`, en octets.
+- Tests avec la vraie liboqs 0.17.0, sur les 11 algorithmes du catalogue. Les certificats
+  ML-DSA et SLH-DSA sont aussi vérifiés par OpenSSL 3.5. Même travail dans la CI.
+
+### Changements
+- Option `[pqc]` : `liboqs-python>=0.17.0` (0.14 avant). Jusqu'à 0.16.0.1, une signature
+  ML-DSA falsifiée était acceptée avec une clé publique trop courte.
 
 ## 0.0.25 (non publiée)
 
-**Pas encore corrigé, prévu en 0.1.0**, seulement pour le post-quantique :
-- sans `liboqs`, `createSignedCertHybrid` peut certifier une clé qui n'en est pas une ;
-- une clé du repli Python, sans sécurité, s'annonce `is_experimental=False` ;
-- si `liboqs-python` est installé sans la bibliothèque C, `import cheetahpki` la
-  télécharge et la compile, et peut arrêter le programme ;
-- dans une clé post-quantique avec mot de passe, le nom de l'algorithme n'est pas
-  protégé : `ML-DSA-65` changé en `ML-DSA-87` passe inaperçu.
-
-D'ici là, ne pas utiliser les fonctions post-quantiques en production sans `liboqs`, et
-installer la bibliothèque C avant `liboqs-python`.
+**Reste ouvert ici, corrigé en 0.1.0** : sans `liboqs`, `createSignedCertHybrid` peut
+certifier une clé post-quantique qui n'en est pas une. D'ici là, ne pas utiliser les
+fonctions post-quantiques en production sans `liboqs`.
 
 ### Ruptures
 - **OCSP** : `checkOCSPStatus` lève `OCSPCheckError` quand la réponse n'est pas
