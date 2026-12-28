@@ -17,7 +17,8 @@ L'historique jusqu'à la 0.0.24 est dans le `README.md`.
   Sans liboqs, une CA classique certifiait 14 octets quelconques comme une clé
   ML-DSA-65. Une clé du repli Python est refusée (`UnsupportedAlgorithmError`), sauf sans
   liboqs avec `allow_experimental=True`. `PQCSigner.verify` répond `False`.
-
+- `allow_experimental` n'accepte que `True` ou `False` (`TypeError`). `"False"` ou `"0"`,
+  lus dans une configuration, auraient activé le repli.
 - **Clés post-quantiques avec mot de passe** : nouveau format, illisible par la 0.0.25 et
   avant. Le nom de l'algorithme y est protégé : changer `ML-DSA-65` en `ML-DSA-87` dans
   le fichier passait inaperçu. Les anciennes clés restent lisibles, sans cette protection.

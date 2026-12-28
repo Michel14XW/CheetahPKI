@@ -58,6 +58,31 @@ def fausse_liboqs():
     return module
 
 
+class OptionBooleenne(unittest.TestCase):
+    def test_texte_ou_nombre_refuse(self):
+        """`"False"` lu dans une variable d'environnement vaut « vrai » en Python."""
+        privee, publique = pki.generateKeyPairBytes(algorithm="EC")
+        sujet = dict(pseudo="a", company="ACME", department="", city="", region="",
+                     country_code="TG", email="", valid_days=1)
+        ca = pki.createSelfSignedRootCertFromBytes(
+            private_key_pem=privee, pseudo="Racine", company="ACME", city="", region="",
+            country_code="TG", email="", valid_days=1)
+        for valeur in ("False", "0", "non", "True", 1, 0, None):
+            for nom, fonction in (
+                ("PQCSigner", lambda: pki.PQCSigner(allow_experimental=valeur)),
+                ("paire", lambda: pki.generateKeyPairPQC(allow_experimental=valeur)),
+                ("hybride", lambda: pki.createSignedCertHybrid(
+                    publique, **sujet, ca_cert_pem=ca, ca_private_key_pem=privee,
+                    allow_experimental=valeur)),
+                ("PQC", lambda: pki.createSignedCertPQC(
+                    publique, **sujet, ca_private_key_pem=privee, ca_subject={},
+                    allow_experimental=valeur)),
+            ):
+                with self.subTest(fonction=nom, valeur=valeur), \
+                        self.assertRaisesRegex(TypeError, "True ou False"):
+                    fonction()
+
+
 class ImportSansEffet(unittest.TestCase):
     """`import oqs` peut télécharger, compiler, puis lever SystemExit."""
 

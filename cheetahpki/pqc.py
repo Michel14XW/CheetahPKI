@@ -352,6 +352,7 @@ class PQCSigner:
     """
 
     def __init__(self, algorithm: str = "ML-DSA-65", allow_experimental: bool = False):
+        _check_flag(allow_experimental)
         self.allow_experimental = allow_experimental
         self.algorithm = resolve_pqc_algorithm(algorithm)
         self.meta = PQC_ALGORITHMS[self.algorithm]
@@ -597,6 +598,13 @@ def _pem_to_der(pem: bytes, expected_labels) -> Tuple[str, bytes]:
     if match[1] not in expected_labels:
         raise ValueError(f"PEM d'un autre type que {' ou '.join(expected_labels)}")
     return match[1], base64.b64decode("".join(match[2].split()), validate=True)
+
+
+def _check_flag(allow_experimental) -> None:
+    """Refuse `"False"`, `"0"` ou `"non"`, venus d'une configuration : ils valent « vrai »."""
+    if not isinstance(allow_experimental, bool):
+        raise TypeError("allow_experimental doit être True ou False, pas "
+                        f"{type(allow_experimental).__name__}.")
 
 
 def _check_public_key(algorithm: str, raw_public_key: bytes,
@@ -978,6 +986,7 @@ def _spki_from_any_pem(public_key_pem: bytes, allow_experimental: bool = False) 
     - PEM PQC -> longueur de la clé vérifiée, puis encodé à nouveau.
     - PEM classique (RSA/EC/Ed*) -> sérialisé via `cryptography`.
     """
+    _check_flag(allow_experimental)
     try:
         algorithm, raw_public_key = load_pqc_public_key_pem(public_key_pem)
     except PublicKeyLoadError:
