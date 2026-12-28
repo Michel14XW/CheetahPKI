@@ -21,7 +21,14 @@ L'historique jusqu'à la 0.0.24 est dans le `README.md`.
   être adapté. Les clés sans mot de passe ne changent pas, et les anciennes restent
   lisibles ; le README explique comment les rechiffrer.
 
+### Corrections
+- `import cheetahpki` échouait avec `cryptography` 51, y compris pour la 0.0.24.
+  Les versions acceptées vont de 50.0.0 à 51.x. Pour retirer l'EKU par
+  `extra_extensions`, utiliser `NO_EXTENDED_KEY_USAGE` : `cryptography` 51 refuse
+  `x509.ExtendedKeyUsage([])`. `extended_key_usage=[]` ne change pas.
+
 ### Ajouts
+- `NO_EXTENDED_KEY_USAGE`.
 - `UserWarning` quand `generateKeyPair` enregistre une clé sans mot de passe.
 - Tests de référence du comportement de la 0.0.24, avec un répondeur OCSP local.
 - Tests automatiques sur GitHub (Linux et Windows, Python 3.11 à 3.13) et `pip-audit`.

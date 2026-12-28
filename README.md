@@ -22,7 +22,7 @@ Conçue pour être utilisée en backend Django (projet vXtend-PKI v3) mais utili
 > - **`key_usage`**, **`extended_key_usage`** et **`subject`** sur `createSignedCertFromBytes`,
 >   `createSignedCert` et `createSignedCertHybrid` (optionnels, rétrocompatibles).
 > - **`extra_extensions` remplace** désormais l'extension par défaut de même OID au lieu de lever
->   « This extension has already been set » ; `x509.ExtendedKeyUsage([])` = pas d'EKU.
+>   « This extension has already been set » ; `NO_EXTENDED_KEY_USAGE` = pas d'EKU.
 > - **4 nouveaux profils** : `xroad_sign`, `xroad_auth`, `ocsp_signing`, `timestamping`
 >   + helper `certificate_profile_kwargs(profile)`.
 > - Reprise du **DN d'un CSR tel quel** (`subject=csr.subject` : `serialNumber`, `C` non standard…).
@@ -164,7 +164,7 @@ python -m pytest tests/
 
 | Type | Paquet | Rôle |
 |------|--------|------|
-| obligatoire | `cryptography>=50.0.0` | Tout le moteur X.509 / clés / CRL / OCSP. Plancher de sécurité : les versions antérieures ont des vulnérabilités connues (pip-audit). |
+| obligatoire | `cryptography>=50.0.0,<52` | Tout le moteur X.509 / clés / CRL / OCSP. Plancher de sécurité : les versions antérieures ont des vulnérabilités connues (pip-audit). Plafond : seules les versions majeures testées (50 et 51) sont acceptées. |
 | optionnel `[pqc]` | `liboqs-python>=0.14` | Backend PQC de production (ML-DSA, Falcon, SLH-DSA). Sans lui : fallback Python natif ML-DSA-65 (R&D). |
 | optionnel `[test]` | `pytest>=8` | Suite `tests/`. |
 
@@ -826,8 +826,9 @@ cert_pem = createSignedCertFromBytes(
 > **OID unique / remplacement (0.0.22)** : X.509 interdit deux extensions du
 > même OID. Depuis 0.0.22, une extension de `extra_extensions` dont l'OID est
 > déjà posé par défaut (KeyUsage, EKU `serverAuth+clientAuth`, SAN, AIA…)
-> **remplace** l'extension par défaut. Convention : `x509.ExtendedKeyUsage([])`
-> retire l'EKU (aucune extension EKU encodée). Jusqu'à 0.0.21, cela levait
+> **remplace** l'extension par défaut. `NO_EXTENDED_KEY_USAGE` (importable depuis
+> `cheetahpki`) retire l'EKU ; `x509.ExtendedKeyUsage([])` ne marche plus avec
+> `cryptography` 51. Jusqu'à 0.0.21, cela levait
 > « This extension has already been set ».
 
 #### Profils 0.0.22 (X-Road, OCSP délégué, TSA)

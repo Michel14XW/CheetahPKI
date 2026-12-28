@@ -109,7 +109,7 @@ def createSignedCertFromBytes(
         `(extension, critical: bool)`. Depuis 0.0.22, une extension dont l'OID
         est déjà posé par défaut (KeyUsage, EKU, SAN, AIA…) **remplace** celle
         par défaut au lieu de lever « This extension has already been set ».
-        Un ``x509.ExtendedKeyUsage([])`` retire l'EKU.
+        ``NO_EXTENDED_KEY_USAGE`` retire l'EKU.
 
     key_usage (x509.KeyUsage | None, cheetahpki >= 0.0.22) : KeyUsage posé
         **critique** à la place de celui déduit du type de clé. ``None`` =

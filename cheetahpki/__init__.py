@@ -59,6 +59,7 @@ from .revokeCert import revokeCert
 from .checkOCSP import checkOCSPStatus
 from .extensions import (
     DEFAULT_EXTENSIONS_BY_PROFILE,
+    NO_EXTENDED_KEY_USAGE,
     certificate_profile_kwargs,
     merge_extensions,
 )
@@ -160,6 +161,7 @@ __all__ = (
     'checkOCSPStatus',
     # Templates d'extensions (nouveau 0.0.16)
     'DEFAULT_EXTENSIONS_BY_PROFILE',
+    'NO_EXTENDED_KEY_USAGE',           # nouveau 0.0.25 — marqueur « pas d'EKU » pour extra_extensions
     'certificate_profile_kwargs',      # nouveau 0.0.22 — profil -> key_usage/extended_key_usage/extra_extensions
     'merge_extensions',                # nouveau 0.0.22 — fusion par OID (remplacement des défauts)
     # Exceptions

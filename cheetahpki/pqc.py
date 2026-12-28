@@ -875,17 +875,18 @@ def _ext_tuple(oid: str, critical: bool, value_der: bytes) -> tuple:
 
 def _apply_der_overrides(extensions: list, overrides: list) -> list:
     """Fusion par OID des surcharges `cryptography` dans la liste DER (0.0.22)."""
+    from .extensions import is_eku_removal
+
     merged = list(extensions)
     for ext, critical in overrides:
         oid = ext.oid.dotted_string
-        removal = oid == "2.5.29.37" and len(list(ext)) == 0
-        value = None if removal else ext.public_bytes()
+        value = None if is_eku_removal(ext) else ext.public_bytes()
         idx = next((i for i, (o, _c, _v) in enumerate(merged) if o == oid), None)
         if idx is None:
             merged.append((oid, bool(critical), value))
         else:
             merged[idx] = (oid, bool(critical), value)
-    # value None = extension retirée (EKU vide)
+    # value None = extension retirée (pas d'EKU)
     return [t for t in merged if t[2] is not None]
 
 
@@ -908,8 +909,8 @@ def _subject_extensions_der(
     KeyUsage, EKU (end-entity), SAN, SKI, AKI, AIA, CRLDP.
 
     ``overrides`` (0.0.22) : liste ``[(x509.ExtensionType, critical)]`` fusionnée
-    **par OID** (remplacement, ou ajout si OID nouveau) ; un
-    ``x509.ExtendedKeyUsage([])`` retire l'EKU. Les valeurs sont encodées en DER
+    **par OID** (remplacement, ou ajout si OID nouveau) ;
+    ``NO_EXTENDED_KEY_USAGE`` retire l'EKU. Les valeurs sont encodées en DER
     via ``ExtensionType.public_bytes()`` de `cryptography`.
     """
     extensions = []

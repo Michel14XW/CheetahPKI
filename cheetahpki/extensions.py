@@ -12,10 +12,10 @@ pratiques RFC 5280 §4.2.
 
 Depuis 0.0.22, une extension de `extra_extensions` dont l'OID existe déjà dans
 les extensions posées par défaut **remplace** celle par défaut (au lieu de lever
-« This extension has already been set »). Convention : un
-``x509.ExtendedKeyUsage([])`` (liste vide) signifie **« pas d'EKU »** — l'EKU par
-défaut est retiré et aucune extension EKU n'est encodée (RFC 5280 interdit un
-EKU vide, SIZE (1..MAX)).
+« This extension has already been set »). Le marqueur ``NO_EXTENDED_KEY_USAGE``
+signifie **« pas d'EKU »** : l'EKU par défaut est retiré et aucune extension EKU
+n'est encodée. Il remplace ``x509.ExtendedKeyUsage([])``, que `cryptography`
+refuse depuis la 51 (RFC 5280 : SIZE (1..MAX)) et qui reste compris avec la 50.
 
 Utilisation typique :
 
@@ -46,7 +46,19 @@ Profils fournis :
 """
 
 from cryptography import x509
-from cryptography.x509.oid import ExtendedKeyUsageOID
+from cryptography.x509.oid import ExtendedKeyUsageOID, ExtensionOID
+
+
+class _NoExtendedKeyUsage(x509.ExtensionType):
+    """Demande de retirer l'EKU par défaut. Jamais encodé dans un certificat."""
+
+    oid = ExtensionOID.EXTENDED_KEY_USAGE
+
+    def __repr__(self) -> str:
+        return "NO_EXTENDED_KEY_USAGE"
+
+
+NO_EXTENDED_KEY_USAGE = _NoExtendedKeyUsage()
 
 
 def _key_usage(*, digital_signature=False, content_commitment=False,
@@ -103,7 +115,7 @@ _CODE_SIGNING = [
 # X-Road — certificat de SIGNATURE d'un membre : nonRepudiation SEUL, sans EKU.
 _XROAD_SIGN = [
     (_key_usage(content_commitment=True), True),
-    (x509.ExtendedKeyUsage([]), False),  # convention : EKU vide = pas d'EKU
+    (NO_EXTENDED_KEY_USAGE, False),
 ]
 
 # X-Road — certificat d'AUTHENTIFICATION d'un Security Server (TLS mutuel).
@@ -173,6 +185,8 @@ def certificate_profile_kwargs(profile: str) -> dict:
     for ext, critical in items:
         if isinstance(ext, x509.KeyUsage):
             key_usage = ext
+        elif is_eku_removal(ext):
+            extended_key_usage = []
         elif isinstance(ext, x509.ExtendedKeyUsage) and not critical:
             extended_key_usage = list(ext)
         else:
@@ -206,8 +220,11 @@ def normalize_extension_items(items) -> list:
     return normalized
 
 
-def _is_eku_removal(ext) -> bool:
-    return isinstance(ext, x509.ExtendedKeyUsage) and len(list(ext)) == 0
+def is_eku_removal(ext) -> bool:
+    """`ext` demande-t-elle de retirer l'EKU ? (liste vide : `cryptography` 50)"""
+    return isinstance(ext, _NoExtendedKeyUsage) or (
+        isinstance(ext, x509.ExtendedKeyUsage) and len(list(ext)) == 0
+    )
 
 
 def merge_extensions(defaults, overrides) -> list:
@@ -217,7 +234,7 @@ def merge_extensions(defaults, overrides) -> list:
       par défaut à la même position (ordre stable) ;
     - une surcharge d'OID nouveau est ajoutée à la fin ;
     - deux surcharges du même OID : la dernière gagne ;
-    - un ``ExtendedKeyUsage([])`` retire l'EKU (aucune extension EKU encodée).
+    - ``NO_EXTENDED_KEY_USAGE`` retire l'EKU (aucune extension EKU encodée).
 
     :returns: liste ``[(extension, critical), ...]`` sans doublon d'OID.
     """
@@ -229,7 +246,7 @@ def merge_extensions(defaults, overrides) -> list:
             merged.append((ext, critical))
         else:
             merged[idx] = (ext, critical)
-    return [(e, c) for e, c in merged if not _is_eku_removal(e)]
+    return [(e, c) for e, c in merged if not is_eku_removal(e)]
 
 
 def build_override_extensions(key_usage=None, extended_key_usage=None,
@@ -255,12 +272,14 @@ def build_override_extensions(key_usage=None, extended_key_usage=None,
                 raise TypeError(
                     "extended_key_usage doit contenir des cryptography.x509.ObjectIdentifier."
                 )
-        overrides.append((x509.ExtendedKeyUsage(usages), False))
+        overrides.append(
+            (x509.ExtendedKeyUsage(usages) if usages else NO_EXTENDED_KEY_USAGE, False))
     return overrides
 
 
 __all__ = (
     "DEFAULT_EXTENSIONS_BY_PROFILE",
+    "NO_EXTENDED_KEY_USAGE",
     "certificate_profile_kwargs",
     "merge_extensions",
     "normalize_extension_items",

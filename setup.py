@@ -16,10 +16,12 @@ setup(
     readme="README.md",
     # Seule dépendance d'exécution réelle (0.0.23) : `cryptography`, avec un
     # plancher de sécurité (toutes les versions < 50.0.0 ont des avis pip-audit
-    # connus, dont PYSEC-2026-3552/3553/3554 et GHSA-537c-gmf6-5ccf).
+    # connus, dont PYSEC-2026-3552/3553/3554 et GHSA-537c-gmf6-5ccf). Plafond :
+    # seules les versions majeures essayées par la CI sont acceptées. La 51 avait
+    # rendu le paquet inutilisable ; relever le plafond après essai de la 52.
     # `djangorestframework` (déclaré jusqu'en 0.0.22) n'est importé nulle part
     # dans le paquet : retiré.
-    install_requires=["cryptography>=50.0.0"],
+    install_requires=["cryptography>=50.0.0,<52"],
     extras_require={
         # Backend post-quantique de production (module `oqs`). Nécessite la
         # bibliothèque C liboqs (variable OQS_INSTALL_PATH). Sans lui, le
