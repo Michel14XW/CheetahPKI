@@ -30,10 +30,11 @@ fonctions post-quantiques en production sans `liboqs`.
   `overwrite=True`. Un renouvellement qui garde le même nom de fichier doit l'ajouter.
   Les CRL sont toujours remplacées.
 - **`pseudo`** : sans `output_filename`, il sert de nom de fichier et ne peut plus
-  contenir `/`, `\`, `:` ni caractère de contrôle (`ValueError`). `../ca/inter`
-  remplaçait le certificat de la CA intermédiaire. Sous Windows, `* ? < > |` et les
-  guillemets sont refusés avant de signer : le certificat était signé, puis perdu. Pour
-  `*.exemple.tg`, donner `output_filename`.
+  contenir `/`, `\`, `:` ni caractère de contrôle, ni leurs imitations Unicode, ni
+  caractère qui inverse le sens de lecture (`ValueError`). `../ca/inter` remplaçait le
+  certificat de la CA intermédiaire. Sous Windows, `* ? < > |` et les guillemets sont
+  refusés avant de signer : le certificat était signé, puis perdu. Pour `*.exemple.tg`,
+  donner `output_filename`.
 - **Mot de passe vide** : `""` lève `ValueError` à la création d'une clé. Il donnait une
   clé en clair. `None` veut dire « sans mot de passe ».
 

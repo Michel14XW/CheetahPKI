@@ -22,6 +22,12 @@ _UID = re.compile(r"[\w .@+-]+")
 # Séparateurs de chemin, « : » (lecteur ou flux Windows) et caractères de contrôle.
 _NOT_A_FILE_NAME = re.compile(r"[/\\:\x00-\x1f\x7f]")
 
+# Nom affiché autrement qu'il n'est écrit : sens de lecture inversé, sauts de ligne et
+# contrôles Unicode, caractères qui imitent « / », « \ » et « : ».
+_MISLEADING = re.compile(
+    r"[\u0080-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069"
+    r"\u2044\u2215\u29f8\uff0f\u2216\u29f5\u29f9\ufe68\uff3c\u2236\ua789\ufe55\uff1a]")
+
 # Refusés en plus par Windows dans un nom de fichier.
 _NOT_ON_WINDOWS = re.compile(r'[*?<>|"]')
 
@@ -74,6 +80,12 @@ def default_certificate_name(pseudo) -> str:
         raise ValueError(
             "Le champ 'pseudo' sert ici de nom de fichier : / \\ : et les caractères de "
             "contrôle sont refusés. Choisir le nom du fichier avec `output_filename`."
+        )
+    if _MISLEADING.search(str(pseudo)):
+        raise ValueError(
+            "Le champ 'pseudo' sert ici de nom de fichier : il contient un caractère Unicode "
+            "trompeur (sens de lecture inversé, fausse barre oblique ou faux « : »). Choisir "
+            "le nom du fichier avec `output_filename`."
         )
     if _refused_by_windows(str(pseudo)):
         raise ValueError(

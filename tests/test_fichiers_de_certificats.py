@@ -99,13 +99,24 @@ class Certificats(unittest.TestCase):
                     self.emettre(fonction, pseudo, overwrite=True)
         self.assertEqual(self.fichiers(), avant)
 
+    def test_pseudo_trompeur_a_l_affichage(self):
+        """`facture-<sens inversé>gpj.exe` s'affiche « facture-exe.jpg »."""
+        for caractere in "\u202e\u2066\u200f\u2028\x85\u2044\u2215\uff0f\uff3c\uff1a":
+            pseudo = f"facture-{caractere}gpj"
+            with self.subTest(caractere=f"U+{ord(caractere):04X}"):
+                with self.assertRaisesRegex(ValueError, "trompeur.*output_filename"):
+                    self.emettre(pki.createSignedCert, pseudo)
+        chemin = self.emettre(pki.createSignedCert, "a\u2215b", output_filename="choisi")
+        self.assertEqual(pki.get_owner(chemin), "a\u2215b")
+
     def test_pseudo_libre_quand_le_nom_du_fichier_est_donne(self):
         chemin = self.emettre(pki.createSignedCert, "HTTP/www.acme.tg", output_filename="www")
         self.assertEqual(Path(chemin), self.sortie / "www.pem")
         self.assertEqual(pki.get_owner(chemin), "HTTP/www.acme.tg")
 
     def test_noms_courants_acceptes(self):
-        for pseudo in ("www.acme.tg", "Élodie N'Guessan", "ACME (Test) & Cie", "a@b.tg", "a..b"):
+        for pseudo in ("www.acme.tg", "Élodie N'Guessan", "ACME (Test) & Cie", "a@b.tg", "a..b",
+                       "Ɛɖem Kɔku", "محمد", "李雷"):
             with self.subTest(pseudo=pseudo):
                 chemin = self.emettre(pki.createSignedCert, pseudo)
                 self.assertEqual(Path(chemin), self.sortie / f"{pseudo}_certificate.pem")
