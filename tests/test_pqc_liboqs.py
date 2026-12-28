@@ -2,7 +2,6 @@
 import re
 import shutil
 import subprocess
-import tempfile
 import unittest
 from pathlib import Path
 
@@ -11,6 +10,7 @@ from cryptography import x509
 import cheetahpki as pki
 from cheetahpki import PQC_ALGORITHMS, PQC_AVAILABLE, PQCSigner, PublicKeyLoadError
 from cheetahpki import pqc as module_pqc
+from temporaire import TemporaryDirectory
 
 SUJET = dict(pseudo="alice", company="ACME", department="", city="", region="",
              country_code="TG", email="", valid_days=10)
@@ -103,7 +103,7 @@ class VraieLiboqs(unittest.TestCase):
                     ca_private_key_pem=cle_ec, ca_cert_pem=ca_ec, **appel)),
             ):
                 with self.subTest(algorithme=nom, cas=cas), \
-                        tempfile.TemporaryDirectory() as dossier:
+                        TemporaryDirectory() as dossier:
                     Path(dossier, "ca.pem").write_bytes(racine)
                     Path(dossier, "cert.pem").write_bytes(cert)
                     fini = subprocess.run(

@@ -3,7 +3,6 @@ import importlib.util
 import os
 import subprocess
 import sys
-import tempfile
 import types
 import unittest
 from pathlib import Path
@@ -14,6 +13,7 @@ from cryptography.hazmat.primitives import serialization
 
 import cheetahpki as pki
 from cheetahpki import PublicKeyLoadError, UnsupportedAlgorithmError, pqc as pqc_installe
+from temporaire import TemporaryDirectory
 
 
 def charger_pqc(oqs):
@@ -90,7 +90,7 @@ class ImportSansEffet(unittest.TestCase):
 
     def executer(self, code, fin_du_module, **env):
         """Lance `code` avec un faux module `oqs`. Retourne (sortie, module importé ?)."""
-        with tempfile.TemporaryDirectory() as dossier:
+        with TemporaryDirectory() as dossier:
             Path(dossier, "oqs.py").write_text(self.FAUX_OQS + fin_du_module, encoding="utf-8")
             chemins = [dossier, str(Path(pki.__file__).parent.parent)]
             env = {**os.environ, "PYTHONPATH": os.pathsep.join(chemins),
