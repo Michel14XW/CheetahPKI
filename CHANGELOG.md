@@ -17,6 +17,9 @@ L'historique jusqu'à la 0.0.24 est dans le `README.md`.
 - `checkOCSPStatus` : `responder_cert_pem`, `max_age_seconds`, `clock_skew_seconds`.
 
 ### Changements
+- Clés post-quantiques avec mot de passe : 600 000 tours PBKDF2 (200 000 avant).
+  Les anciennes clés restent lisibles. À la lecture, moins de 100 000 ou plus de
+  5 000 000 tours : `PrivateKeyLoadError`.
 - La requête OCSP contient un nonce de 32 octets.
 - README : l'installation cite une version, plus la branche `main` seule.
 

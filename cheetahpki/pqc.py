@@ -480,7 +480,11 @@ _PQC_PRIV_LABEL = "PRIVATE KEY"
 _PQC_ENC_PRIV_LABEL = "PQC ENCRYPTED PRIVATE KEY"
 # OID maison pour le conteneur chiffré (PBKDF2-SHA256 + AES-256-GCM)
 _PQC_ENC_CONTAINER_OID = "1.3.6.1.4.1.99999.1.1"
-_PBKDF2_ITERS = 200_000
+_PBKDF2_ITERS = 600_000
+# Bornes à la lecture : les clés écrites jusqu'en 0.0.24 ont 200 000 tours. Trop
+# peu trahit un fichier affaibli ; trop bloquerait le programme.
+_PBKDF2_MIN_ITERS = 100_000
+_PBKDF2_MAX_ITERS = 5_000_000
 
 
 def _b64_pem(label: str, der: bytes) -> bytes:
@@ -616,6 +620,11 @@ def _decrypt_secret_der(der: bytes, password: str) -> Tuple[str, bytes]:
     _, ciphertext, _ = _read_tlv(body, off)
     algorithm = alg_bytes.decode("utf-8")
     iterations = int.from_bytes(iters_bytes, "big")
+    if not _PBKDF2_MIN_ITERS <= iterations <= _PBKDF2_MAX_ITERS:
+        raise PrivateKeyLoadError(
+            f"Clé refusée : nombre de tours PBKDF2 hors limites (attendu entre "
+            f"{_PBKDF2_MIN_ITERS} et {_PBKDF2_MAX_ITERS})."
+        )
     kdf = PBKDF2HMAC(algorithm=_h.SHA256(), length=32, salt=salt, iterations=iterations)
     key = kdf.derive(password.encode("utf-8"))
     try:
