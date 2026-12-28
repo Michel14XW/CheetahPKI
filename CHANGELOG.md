@@ -45,6 +45,8 @@ L'historique jusqu'à la 0.0.24 est dans le `README.md`.
   programme qui cherche un texte précis dans le message doit être adapté.
 - Une clé post-quantique en PEM sur une seule ligne est lue, comme les autres clés.
 - Le fichier de clé publique et les certificats ne suivent plus un lien symbolique.
+- `checkOCSPStatus` accepte une signature RSA-PSS avec SHA-256, SHA-384 ou SHA-512.
+  SHA-1 reste refusé, y compris dans MGF1.
 
 ### Ajouts
 - `NO_EXTENDED_KEY_USAGE`.

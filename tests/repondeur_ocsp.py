@@ -10,9 +10,15 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ec, ed448, ed25519, rsa
+from cryptography.hazmat.primitives.asymmetric import ec, ed448, ed25519, padding, rsa
 from cryptography.x509 import ocsp
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
+
+from cheetahpki.pqc import (_der_bitstring, _der_ctx, _der_int, _der_null, _der_octet, _der_oid,
+                            _der_seq)
+
+_OID_HACHAGE = {"sha1": "1.3.14.3.2.26", "sha256": "2.16.840.1.101.3.4.2.1",
+                "sha384": "2.16.840.1.101.3.4.2.2", "sha512": "2.16.840.1.101.3.4.2.3"}
 
 UTC = datetime.timezone.utc
 HEURE = datetime.timedelta(hours=1)
@@ -109,6 +115,32 @@ def reponse(cert, emetteur, cle_signature, cert_repondeur, *,
         hash_signature = hash_pour(cle_signature)
     return builder.sign(cle_signature, hash_signature).public_bytes(
         serialization.Encoding.DER)
+
+
+def en_rsa_pss(der, cle, hachage, *, hachage_mgf=None, sel=None):
+    """Signe à nouveau `der` en RSA-PSS, ce que `OCSPResponseBuilder` ne sait pas faire.
+
+    L'algorithme annoncé est hors des octets signés : seule l'enveloppe est refaite.
+    """
+    hachage_mgf = hachage_mgf or hachage
+    sel = hachage.digest_size if sel is None else sel
+    signe = ocsp.load_der_ocsp_response(der).tbs_response_bytes
+    signature = cle.sign(signe, padding.PSS(padding.MGF1(hachage_mgf), sel), hachage)
+
+    def algorithme(h):
+        return _der_seq(_der_oid(_OID_HACHAGE[h.name]), _der_null())
+
+    # RFC 4055 : une valeur par défaut (SHA-1, 20 octets de sel) ne s'écrit pas en DER.
+    parametres = _der_seq(
+        b"" if hachage.name == "sha1" else _der_ctx(0, algorithme(hachage)),
+        b"" if hachage_mgf.name == "sha1" else _der_ctx(
+            1, _der_seq(_der_oid("1.2.840.113549.1.1.8"), algorithme(hachage_mgf))),
+        b"" if sel == 20 else _der_ctx(2, _der_int(sel)))
+    basique = _der_seq(
+        signe, _der_seq(_der_oid("1.2.840.113549.1.1.10"), parametres), _der_bitstring(signature))
+    return _der_seq(
+        b"\x0a\x01\x00",  # ENUMERATED : successful
+        _der_ctx(0, _der_seq(_der_oid("1.3.6.1.5.5.7.48.1.1"), _der_octet(basique))))
 
 
 @contextmanager

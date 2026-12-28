@@ -145,6 +145,26 @@ def _check_delegate(cert, issuer, now, skew) -> None:
         raise OCSPCheckError("Signataire OCSP refusé : usage OCSPSigning absent.")
 
 
+def _verify_rsa_pss(public_key, signature, signed) -> None:
+    """RSA-PSS avec SHA-256, SHA-384 ou SHA-512, y compris dans MGF1.
+
+    `cryptography` ne dit pas quel hachage la réponse annonce : les trois sont essayés.
+    """
+    if not isinstance(public_key, rsa.RSAPublicKey):
+        raise OCSPCheckError("Signature OCSP en RSA-PSS, mais la clé n'est pas une clé RSA.")
+    for hash_algorithm in (hashes.SHA256(), hashes.SHA384(), hashes.SHA512()):
+        pss = padding.PSS(padding.MGF1(hash_algorithm), padding.PSS.AUTO)
+        try:
+            public_key.verify(signature, signed, pss, hash_algorithm)
+            return
+        except InvalidSignature:
+            continue
+    raise OCSPCheckError(
+        "Signature OCSP invalide, ou en RSA-PSS avec un hachage autre que SHA-256, "
+        "SHA-384 ou SHA-512."
+    )
+
+
 def _verify_signature(public_key, response) -> None:
     """Vérifie la signature de la réponse avec `public_key`."""
     signature, signed = response.signature, response.tbs_response_bytes
@@ -153,7 +173,8 @@ def _verify_signature(public_key, response) -> None:
             public_key.verify(signature, signed)
             return
         if response.signature_algorithm_oid == SignatureAlgorithmOID.RSASSA_PSS:
-            raise OCSPCheckError("Signature OCSP en RSA-PSS non prise en charge.")
+            _verify_rsa_pss(public_key, signature, signed)
+            return
         hash_algorithm = response.signature_hash_algorithm
         if hash_algorithm is None or isinstance(hash_algorithm, (hashes.MD5, hashes.SHA1)):
             raise OCSPCheckError("Signature OCSP refusée : algorithme trop faible ou inattendu.")

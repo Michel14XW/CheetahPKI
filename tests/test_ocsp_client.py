@@ -13,8 +13,8 @@ from cryptography.x509.oid import SignatureAlgorithmOID
 
 from cheetahpki import OCSPCheckError, checkOCSPStatus
 from cheetahpki.checkOCSP import _matching_response, _verify_signature
-from repondeur_ocsp import (HEURE, JOUR, Pki, emettre, maintenant, nouvelle_cle, pem,
-                            repondeur, reponse)
+from repondeur_ocsp import (HEURE, JOUR, Pki, emettre, en_rsa_pss, maintenant, nouvelle_cle,
+                            pem, repondeur, reponse)
 
 MINUTE = datetime.timedelta(minutes=1)
 
@@ -205,16 +205,43 @@ class ContenuRefuse(Base):
 class CasQueLeConstructeurNeSaitPasProduire(Base):
     """`OCSPResponseBuilder` ne crée ni ces signatures, ni les réponses multiples."""
 
-    def test_signature_faible_ou_non_prise_en_charge(self):
-        cle = nouvelle_cle("RSA").public_key()
-        for oid, algo, motif in (
-            (SignatureAlgorithmOID.RSA_WITH_SHA1, hashes.SHA1(), "faible"),
-            (SignatureAlgorithmOID.RSASSA_PSS, hashes.SHA256(), "PSS"),
-        ):
-            with self.subTest(motif=motif), self.assertRaisesRegex(OCSPCheckError, motif):
-                _verify_signature(cle, SimpleNamespace(
-                    signature=b"x", tbs_response_bytes=b"y",
-                    signature_algorithm_oid=oid, signature_hash_algorithm=algo))
+    def test_signature_en_sha1_refusee(self):
+        with self.assertRaisesRegex(OCSPCheckError, "faible"):
+            _verify_signature(nouvelle_cle("RSA").public_key(), SimpleNamespace(
+                signature=b"x", tbs_response_bytes=b"y",
+                signature_algorithm_oid=SignatureAlgorithmOID.RSA_WITH_SHA1,
+                signature_hash_algorithm=hashes.SHA1()))
+
+    def test_rsa_pss(self):
+        """Admis avec un hachage sûr (CA/Browser Forum BR §7.1.3.2.1), jamais avec SHA-1."""
+        p = Pki("RSA")
+        der = reponse(p.final, p.ca, p.cle, p.ca)
+        for hachage in (hashes.SHA256(), hashes.SHA384(), hashes.SHA512()):
+            for sel in (None, 20, 0):
+                with self.subTest(hachage=hachage.name, sel=sel):
+                    self.assertEqual(self.interroger(
+                        en_rsa_pss(der, p.cle, hachage, sel=sel), pki=p)[0], "GOOD")
+        for options in (dict(hachage=hashes.SHA1()),
+                        dict(hachage=hashes.SHA256(), hachage_mgf=hashes.SHA1())):
+            with self.subTest(**{k: h.name for k, h in options.items()}):
+                self.refuse("invalide", en_rsa_pss(der, p.cle, **options), pki=p)
+
+    def test_rsa_pss_modifiee_ou_d_une_autre_cle(self):
+        p = Pki("RSA")
+        der = reponse(p.final, p.ca, p.cle, p.ca)
+        modifiee = bytearray(en_rsa_pss(der, p.cle, hashes.SHA256()))
+        modifiee[-1] ^= 1
+        self.refuse("invalide", bytes(modifiee), pki=p)
+        self.refuse("invalide", en_rsa_pss(der, nouvelle_cle("RSA"), hashes.SHA256()), pki=p)
+        inconnu = reponse(p.final, p.ca, p.cle, p.ca, statut=ocsp.OCSPCertStatus.UNKNOWN)
+        falsifiee = en_rsa_pss(inconnu, p.cle, hashes.SHA256())
+        self.assertEqual(falsifiee.count(b"\x82\x00\x18"), 1)
+        self.refuse("invalide", falsifiee.replace(b"\x82\x00\x18", b"\x80\x00\x18"), pki=p)
+
+    def test_rsa_pss_annonce_par_un_repondeur_a_cle_ec(self):
+        p = self.pki
+        self.refuse("pas une clé RSA",
+                    en_rsa_pss(self.signee_par_ca(), nouvelle_cle("RSA"), hashes.SHA256()))
 
     def test_reponses_multiples(self):
         p = self.pki

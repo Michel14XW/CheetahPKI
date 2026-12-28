@@ -790,7 +790,8 @@ Avant de rendre un statut, la fonction vérifie :
 - l'adresse (`http` ou `https`) et la taille de la réponse (64 Ko au plus) ;
 - le signataire : la CA émettrice, ou un répondeur délégué dont le certificat
   est émis directement par elle, valide, avec l'usage `OCSPSigning` ;
-- la signature (SHA-1, MD5 et RSA-PSS sont refusés) ;
+- la signature : RSA (PKCS#1 v1.5 ou PSS), ECDSA, Ed25519 ou Ed448. SHA-1 et MD5 sont
+  refusés ;
 - le certificat concerné : numéro de série et empreintes de l'émetteur ;
 - les dates `thisUpdate` et `nextUpdate` ;
 - le nonce, s'il est renvoyé.
