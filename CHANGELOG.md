@@ -2,7 +2,11 @@
 
 L'historique jusqu'à la 0.0.24 est dans le `README.md`.
 
-## Non publié
+## 0.0.25 (non publiée)
+
+**Pas encore corrigé, prévu en 0.1.0** : sans `liboqs`, `createSignedCertHybrid` peut
+certifier une clé post-quantique qui n'en est pas une. D'ici là, ne pas utiliser les
+fonctions post-quantiques en production sans `liboqs`.
 
 ### Ruptures
 - **OCSP** : `checkOCSPStatus` lève `OCSPCheckError` quand la réponse n'est pas

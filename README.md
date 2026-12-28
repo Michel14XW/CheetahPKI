@@ -1,12 +1,16 @@
 # CheetahPKI
 
-**Version** : 0.0.24
+**Version** : 0.0.25
 **Auteur** : Michel KPEKPASSI | [GitHub](https://github.com/Michel14XW/cheetahpki)
 **Licence** : MIT | Python ≥ 3.11
 
 CheetahPKI est une bibliothèque Python de cryptographie PKI pour générer des paires de clés, créer et signer des certificats X.509, publier des CRL, vérifier la révocation via OCSP, extraire les métadonnées d'un certificat, calculer des empreintes et analyser des CSR.
 
 Conçue pour être utilisée en backend Django (projet vXtend-PKI v3) mais utilisable dans tout projet Python.
+
+> **Nouveau en 0.0.25** — **Corrections de sécurité** : client OCSP, fichiers et mots de
+> passe des clés, messages d'erreur. Certaines changent le comportement : lire
+> « Ruptures » dans [CHANGELOG.md](CHANGELOG.md) avant de mettre à jour.
 
 > **Nouveau en 0.0.24** — Certificat de **CA intermédiaire conforme RFC 5280** :
 > BasicConstraints et KeyUsage **critiques**, **plus d'ExtendedKeyUsage** par défaut
@@ -935,6 +939,8 @@ cert_pem = createSignedCertFromBytes(..., extra_extensions=custom_profile)
 ---
 
 ## Changelog
+
+À partir de la 0.0.25 : [CHANGELOG.md](CHANGELOG.md).
 
 ### 0.0.24 (2026-11-04)
 

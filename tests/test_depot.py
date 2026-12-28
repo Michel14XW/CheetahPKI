@@ -4,6 +4,8 @@ import subprocess
 import unittest
 from pathlib import Path
 
+import cheetahpki
+
 RACINE = Path(__file__).resolve().parent.parent
 
 
@@ -29,10 +31,19 @@ class Depot(unittest.TestCase):
                 self.assertEqual(git("check-ignore", "-q", "--no-index", fichier).returncode, 0)
 
 
-class Dependances(unittest.TestCase):
+def lire(fichier):
+    return (RACINE / fichier).read_text(encoding="utf-8")
+
+
+class Versions(unittest.TestCase):
+    def test_meme_numero_partout(self):
+        version = cheetahpki.__version__
+        self.assertIn(f"VERSION = '{version}'", lire("setup.py"))
+        self.assertIn(f"**Version** : {version}\n", lire("README.md"))
+        self.assertRegex(lire("CHANGELOG.md"), rf"(?m)^## {re.escape(version)} ")
+
     def test_memes_bornes_partout(self):
         """setup.py, requirements.txt et la CI doivent dire la même chose."""
-        lire = lambda f: (RACINE / f).read_text(encoding="utf-8")
         exigence = re.search(r'install_requires=\["(.+?)"\]', lire("setup.py"))[1]
         self.assertIn(exigence, lire("requirements.txt").splitlines())
         minimum, plafond = re.fullmatch(r"cryptography>=([\d.]+),<(\d+)", exigence).groups()
@@ -44,8 +55,7 @@ class Readme(unittest.TestCase):
     """Le paquet n'est installé que depuis ce dépôt, sans étiquette inventée."""
 
     def test_commandes_d_installation(self):
-        texte = (RACINE / "README.md").read_text(encoding="utf-8")
-        commandes = re.findall(r"^pip install (.+)$", texte, re.MULTILINE)
+        commandes = re.findall(r"^pip install (.+)$", lire("README.md"), re.MULTILINE)
         self.assertTrue(commandes)
         for commande in commandes:
             with self.subTest(commande=commande):
