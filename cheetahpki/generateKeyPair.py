@@ -7,6 +7,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa, ec
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.asymmetric.ed448 import Ed448PrivateKey
 from ._keyfiles import check_uid, make_private_directory, refuse_existing, write_file
+from ._pkcs8 import encrypt_pkcs8_pem
 from .exceptions import (KeySaveError,
                          InvalidKeySizeError, KeyPairGenerationError,
                          DirectoryCreationError, UnsupportedAlgorithmError)
@@ -47,15 +48,27 @@ _EC_CURVES = {
 }
 
 
-def _private_format(algorithm: str, encrypted: bool):
-    """RSA en clair garde le format historique « BEGIN RSA PRIVATE KEY ».
+def _private_key_pem(private_key, password) -> bytes:
+    """Clé privée en PEM, chiffrée si `password` est donné.
 
-    Chiffré, ce format dérive la clé du mot de passe avec un seul tour de MD5 : un
-    mot de passe s'y casse vite. PKCS8 (PBES2) est donc utilisé, comme pour EC et Ed*.
+    RSA en clair garde le format historique « BEGIN RSA PRIVATE KEY ». Chiffré, ce format
+    dérive la clé du mot de passe avec un seul tour de MD5 : PKCS8 est donc utilisé pour
+    tous les algorithmes. `cryptography` n'y met que 2 048 tours, sans réglage possible :
+    voir `_pkcs8.py`.
     """
-    if algorithm == "RSA" and not encrypted:
-        return serialization.PrivateFormat.TraditionalOpenSSL
-    return serialization.PrivateFormat.PKCS8
+    if password:
+        return encrypt_pkcs8_pem(private_key.private_bytes(
+            encoding=serialization.Encoding.DER,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption(),
+        ), password)
+    is_rsa = isinstance(private_key, rsa.RSAPrivateKey)
+    return private_key.private_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=(serialization.PrivateFormat.TraditionalOpenSSL if is_rsa
+                else serialization.PrivateFormat.PKCS8),
+        encryption_algorithm=serialization.NoEncryption(),
+    )
 
 
 def generateKeyPair(uid: str, key_size: int = 4096, key_directory: str = "tmp/keys",
@@ -140,12 +153,7 @@ def generateKeyPair(uid: str, key_size: int = 4096, key_directory: str = "tmp/ke
     if private_key_password and not isinstance(private_key_password, str):
         raise ValueError("Le mot de passe doit être une chaîne de caractères valide.")
 
-    encryption_algorithm = (
-        serialization.BestAvailableEncryption(private_key_password.encode())
-        if private_key_password else serialization.NoEncryption()
-    )
-
-    private_format = _private_format(algorithm, bool(private_key_password))
+    private_key_pem = _private_key_pem(private_key, private_key_password)
 
     if not private_key_password:
         warnings.warn(
@@ -156,11 +164,7 @@ def generateKeyPair(uid: str, key_size: int = 4096, key_directory: str = "tmp/ke
         )
 
     try:
-        write_file(private_key_filename, private_key.private_bytes(
-            encoding=serialization.Encoding.PEM,
-            format=private_format,
-            encryption_algorithm=encryption_algorithm
-        ), private=True, overwrite=overwrite)
+        write_file(private_key_filename, private_key_pem, private=True, overwrite=overwrite)
     except OSError as e:
         raise KeySaveError(f"Erreur lors de l'enregistrement de la clé privée dans {private_key_filename}: {e}")
 
@@ -268,18 +272,7 @@ def generateKeyPairBytesEx(
         raise ValueError("Le mot de passe doit être une chaîne de caractères valide.")
 
     is_password_protected = bool(private_key_password)
-    encryption_algorithm = (
-        serialization.BestAvailableEncryption(private_key_password.encode())
-        if is_password_protected else serialization.NoEncryption()
-    )
-
-    private_format = _private_format(algorithm, is_password_protected)
-
-    private_key_pem = private_key.private_bytes(
-        encoding=serialization.Encoding.PEM,
-        format=private_format,
-        encryption_algorithm=encryption_algorithm,
-    )
+    private_key_pem = _private_key_pem(private_key, private_key_password)
     public_key = private_key.public_key()
     public_key_pem = public_key.public_bytes(
         encoding=serialization.Encoding.PEM,

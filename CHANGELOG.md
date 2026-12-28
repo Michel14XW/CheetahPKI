@@ -59,6 +59,10 @@ L'historique jusqu'à la 0.0.24 est dans le `README.md`.
 ### Changements
 - La clé privée n'apparaît plus dans l'affichage de `KeyPairResult` et de
   `PQCKeyPairResult`.
+- Clés RSA, EC, Ed25519 et Ed448 avec mot de passe : 600 000 tours PBKDF2 (2 048 avant
+  pour EC et Ed*, un seul tour de MD5 pour RSA). Le format PKCS8 ne change pas, les
+  anciennes clés restent lisibles. Chaque lecture prend une fraction de seconde de plus.
+- PEM écrits en lignes de 64 caractères partout (76 avant pour le post-quantique).
 - Clés post-quantiques avec mot de passe : 600 000 tours PBKDF2 (200 000 avant).
   Les anciennes clés restent lisibles. À la lecture, moins de 100 000 ou plus de
   5 000 000 tours : `PrivateKeyLoadError`.

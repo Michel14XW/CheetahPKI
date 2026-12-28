@@ -492,9 +492,10 @@ _PBKDF2_MAX_ITERS = 5_000_000
 def _b64_pem(label: str, der: bytes) -> bytes:
     import base64
 
-    b64 = base64.encodebytes(der).decode("ascii").strip()
+    b64 = base64.b64encode(der).decode("ascii")
+    lines = "\n".join(b64[i:i + 64] for i in range(0, len(b64), 64))  # RFC 7468 §2
     return (
-        f"-----BEGIN {label}-----\n{b64}\n-----END {label}-----\n"
+        f"-----BEGIN {label}-----\n{lines}\n-----END {label}-----\n"
     ).encode("ascii")
 
 

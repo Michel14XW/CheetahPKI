@@ -1,15 +1,18 @@
 """Clés privées protégées par mot de passe : format écrit, anciennes clés lisibles."""
 import os
+import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
 
 from cryptography import x509
 from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives.asymmetric import ec, ed25519, ed448, rsa
 
 import cheetahpki
 from cheetahpki import PrivateKeyLoadError, load_pqc_private_key_pem, pqc
+from cheetahpki._pkcs8 import encrypt_pkcs8_pem
 
 MDP = "mot-de-passe-de-test"
 
@@ -29,6 +32,68 @@ def conteneur_piege(tours):
         pqc._der_oid(pqc._PQC_ENC_CONTAINER_OID), pqc._der_utf8("ML-DSA-65"),
         pqc._der_int(tours), pqc._der_octet(b"s" * 16), pqc._der_octet(b"n" * 12),
         pqc._der_octet(b"c" * 48)))
+
+
+def tours_pkcs8(pem):
+    """Nombre de tours PBKDF2 écrit dans une clé « ENCRYPTED PRIVATE KEY »."""
+    _, der = pqc._pem_to_der(pem, "ENCRYPTED PRIVATE KEY")
+    lire = pqc._read_tlv
+    pbes2 = lire(lire(der)[1])[1]
+    parametres = lire(pbes2, lire(pbes2)[2])[1]
+    pbkdf2 = lire(parametres)[1]
+    reglages = lire(pbkdf2, lire(pbkdf2)[2])[1]
+    return int.from_bytes(lire(reglages, lire(reglages)[2])[1], "big")
+
+
+class NombreDeTours(unittest.TestCase):
+    ALGOS = (("RSA", {"key_size": 2048}), ("EC", {"curve": "P-256"}), ("EC", {"curve": "P-521"}),
+             ("Ed25519", {}), ("Ed448", {}))
+
+    def test_600_000_tours_pour_chaque_algorithme(self):
+        for algo, options in self.ALGOS:
+            with self.subTest(algo=algo, **options):
+                r = cheetahpki.generateKeyPairBytesEx(
+                    algorithm=algo, private_key_password=MDP, **options)
+                self.assertEqual(tours_pkcs8(r.private_key_pem), 600_000)
+                self.assertLessEqual(max(map(len, r.private_key_pem.splitlines())), 64)
+                cle = serialization.load_pem_private_key(r.private_key_pem, MDP.encode())
+                self.assertEqual(cle.public_key().public_bytes(
+                    serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo),
+                    r.public_key_pem)
+
+    def test_sur_disque(self):
+        with tempfile.TemporaryDirectory() as dossier:
+            chemin, _ = cheetahpki.generateKeyPair(
+                "alice", algorithm="EC", key_directory=dossier, private_key_password=MDP)
+            with open(chemin, "rb") as f:
+                self.assertEqual(tours_pkcs8(f.read()), 600_000)
+
+    def test_sel_et_vecteur_neufs_a_chaque_cle(self):
+        der = b"0" * 40
+        self.assertNotEqual(encrypt_pkcs8_pem(der, MDP), encrypt_pkcs8_pem(der, MDP))
+
+    def test_cles_a_2_048_tours_toujours_lisibles(self):
+        """Clés EC et Ed* écrites jusqu'ici par `cryptography`."""
+        for cle in (ec.generate_private_key(ec.SECP256R1()), ed25519.Ed25519PrivateKey.generate(),
+                    ed448.Ed448PrivateKey.generate()):
+            ancienne = cle.private_bytes(
+                serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                serialization.BestAvailableEncryption(MDP.encode()))
+            with self.subTest(type=type(cle).__name__):
+                self.assertEqual(tours_pkcs8(ancienne), 2048)
+                cheetahpki.createSelfSignedRootCertFromBytes(
+                    pseudo="Racine", company="ACME", city="", region="", country_code="TG",
+                    email="", valid_days=30, private_key_pem=ancienne, key_password=MDP)
+
+    @unittest.skipUnless(shutil.which("openssl"), "openssl absent")
+    def test_openssl_relit_la_cle(self):
+        for algo, options in self.ALGOS:
+            privee, publique = cheetahpki.generateKeyPairBytes(
+                algorithm=algo, private_key_password=MDP, **options)
+            lu = subprocess.run(["openssl", "pkey", "-passin", f"pass:{MDP}", "-pubout"],
+                                input=privee, capture_output=True)
+            with self.subTest(algo=algo, **options):
+                self.assertEqual(lu.stdout.replace(b"\r", b""), publique, lu.stderr)
 
 
 class CleRSA(unittest.TestCase):
