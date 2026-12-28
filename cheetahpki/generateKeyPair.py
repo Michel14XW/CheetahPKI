@@ -8,6 +8,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.asymmetric.ed448 import Ed448PrivateKey
 from ._keyfiles import (check_password, check_uid, make_private_directory, refuse_existing,
                         write_file)
+from ._load import system_reason
 from ._pkcs8 import encrypt_pkcs8_pem
 from .exceptions import (KeySaveError,
                          InvalidKeySizeError, KeyPairGenerationError,
@@ -113,16 +114,20 @@ def generateKeyPair(uid: str, key_size: int = 4096, key_directory: str = "tmp/ke
     uid = check_uid(uid)
     check_password(private_key_password)
 
+    failure = None
     try:
         make_private_directory(key_directory)
-    except OSError as e:
-        raise DirectoryCreationError(f"Erreur lors de la création du répertoire {key_directory}: {e}")
+    except (OSError, ValueError) as e:
+        failure = DirectoryCreationError(
+            f"Dossier `key_directory` non créé : {system_reason(e)}.")
+    if failure:
+        raise failure
 
     private_key_filename = os.path.join(key_directory, f"{uid}_private_key.pem")
     public_key_filename = os.path.join(key_directory, f"{uid}_public_key.pem")
     if not overwrite:
-        for filename in (private_key_filename, public_key_filename):
-            refuse_existing(filename, KeySaveError)
+        refuse_existing(private_key_filename, "Clé privée", KeySaveError)
+        refuse_existing(public_key_filename, "Clé publique", KeySaveError)
 
     try:
         if algorithm == "RSA":
@@ -166,7 +171,9 @@ def generateKeyPair(uid: str, key_size: int = 4096, key_directory: str = "tmp/ke
     try:
         write_file(private_key_filename, private_key_pem, private=True, overwrite=overwrite)
     except OSError as e:
-        raise KeySaveError(f"Erreur lors de l'enregistrement de la clé privée dans {private_key_filename}: {e}")
+        failure = KeySaveError(f"Clé privée non enregistrée : {system_reason(e)}.")
+    if failure:
+        raise failure
 
     public_key = private_key.public_key()
     try:
@@ -177,7 +184,9 @@ def generateKeyPair(uid: str, key_size: int = 4096, key_directory: str = "tmp/ke
     except OSError as e:
         if not overwrite:  # ne pas laisser une moitié de paire
             os.unlink(private_key_filename)
-        raise KeySaveError(f"Erreur lors de l'enregistrement de la clé publique dans {public_key_filename}: {e}")
+        failure = KeySaveError(f"Clé publique non enregistrée : {system_reason(e)}.")
+    if failure:
+        raise failure
 
     return private_key_filename, public_key_filename
 

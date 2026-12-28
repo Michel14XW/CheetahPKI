@@ -46,7 +46,7 @@ from .exceptions import (
     PrivateKeyLoadError,
 )
 
-from ._load import load_certificate, load_private_key, read_file
+from ._load import load_certificate, load_private_key, read_file, system_reason
 
 # Mapping str → x509.ReasonFlags (RFC 5280 §5.3.1)
 _REASON_MAP = {
@@ -131,12 +131,12 @@ def generateCRL(
     # 1. Charger le certificat de la CA
     ca_cert = load_certificate(
         read_file(ca_cert_path, "Certificat de la CA", CertificateFileNotFoundError),
-        f"Certificat de la CA ({ca_cert_path})", CertificateLoadError)
+        "Certificat de la CA", CertificateLoadError)
 
     # 2. Charger la clé privée de la CA
     ca_private_key = load_private_key(
         read_file(ca_private_key_path, "Clé privée de la CA", PrivateKeyFileNotFoundError),
-        ca_key_password, f"Clé privée de la CA ({ca_private_key_path})", PrivateKeyLoadError)
+        ca_key_password, "Clé privée de la CA", PrivateKeyLoadError)
 
     # 3. Construire la CRL
     now = datetime.datetime.now(datetime.timezone.utc)
@@ -192,20 +192,16 @@ def generateCRL(
     if not output_filename.endswith(".pem"):
         output_filename += ".pem"
 
-    try:
-        os.makedirs(output_folder, exist_ok=True)
-    except OSError as e:
-        raise CertificateSaveError(
-            f"Impossible de créer le dossier de sortie ({output_folder}) : {e}"
-        )
-
     output_path = os.path.join(output_folder, output_filename)
     try:
+        os.makedirs(output_folder, exist_ok=True)
         pem_bytes = crl.public_bytes(serialization.Encoding.PEM)
         der_bytes = crl.public_bytes(serialization.Encoding.DER)
         with open(output_path, "wb") as f:
             f.write(pem_bytes)
+        return output_path, der_bytes
     except Exception as e:
-        raise CertificateSaveError(f"Impossible d'écrire la CRL ({output_path}) : {e}")
-
-    return output_path, der_bytes
+        failure = CertificateSaveError(
+            f"CRL non enregistrée : {system_reason(e)}. Vérifier `output_folder` et "
+            "`output_filename`.")
+    raise failure

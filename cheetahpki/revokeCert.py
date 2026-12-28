@@ -51,7 +51,7 @@ def _load_existing_crl(crl_path: str) -> x509.CertificateRevocationList:
     data = read_file(crl_path, "CRL existante", CertificateFileNotFoundError)
     is_pem = data.lstrip().startswith(b"-----")
     return load(x509.load_pem_x509_crl if is_pem else x509.load_der_x509_crl, data,
-                f"CRL existante ({crl_path})", CertificateLoadError)
+                "CRL existante", CertificateLoadError)
 
 
 def _entries_from_crl(crl: x509.CertificateRevocationList) -> list:

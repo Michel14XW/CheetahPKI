@@ -42,11 +42,12 @@ fonctions post-quantiques en production sans `liboqs`.
   `x509.ExtendedKeyUsage([])`. `extended_key_usage=[]` ne change pas.
 - Une archive `.tar.gz` du dépôt installait le code de la 0.0.19, faille OCSP comprise,
   sous le numéro 0.0.24 : `build/` était suivi par git.
-- **Clé privée dans les messages d'erreur** : un PEM sur une seule ligne, mal coupé, ou
-  donné à la place d'un chemin pouvait se retrouver en entier dans l'erreur, donc dans
-  un journal. Toutes les fonctions qui lisent une clé, un certificat, une demande ou une
-  CRL donnent maintenant un motif fixe. Les types d'exception ne changent pas ; un
-  programme qui cherche un texte précis dans le message doit être adapté.
+- **Clé privée dans les messages d'erreur** : une clé mal coupée, ou donnée à la place
+  d'un chemin, d'un dossier ou d'un `uid`, avec ou sans sa ligne `BEGIN`, pouvait se
+  retrouver en entier dans l'erreur, donc dans un journal. Les erreurs de lecture et
+  d'écriture donnent maintenant un motif fixe, sans contenu, nom ni chemin, et l'erreur
+  d'origine n'y reste pas attachée. Les types d'exception ne changent pas ; un programme
+  qui cherche un texte précis dans le message, ou lit `filename`, doit être adapté.
 - Une clé post-quantique en PEM sur une seule ligne est lue, comme les autres clés.
 - Le fichier de clé publique et les certificats ne suivent plus un lien symbolique.
 - `checkOCSPStatus` accepte une signature RSA-PSS avec SHA-256, SHA-384 ou SHA-512.

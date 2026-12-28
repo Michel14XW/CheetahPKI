@@ -1,4 +1,5 @@
 """Aucune erreur ne recopie la clé privée reçue, quelle que soit la façon de se tromper."""
+import base64
 import logging
 import os
 import tempfile
@@ -33,7 +34,34 @@ def pem_abimes(pem):
         "corps abîmé": texte.replace(premiere, premiere[:20] + "!" + premiere[20:]),
         "corps tronqué": texte.replace(premiere, premiere[:-5]),
         "intact": texte,
+        "sans BEGIN": texte.split("\n", 1)[1],
+        "corps seul": "\n".join(texte.splitlines()[1:-1]),
+        "corps seul, une ligne": "".join(texte.splitlines()[1:-1]),
+        "PEM en base64": base64.b64encode(pem).decode(),
+        "début du corps": "".join(texte.splitlines()[1:-1])[:120],
+        "octet nul": texte.replace("BEGIN", "") + "\0",
+        "caractère invalide": texte.replace("BEGIN", "") + "\ud800",
     }
+
+
+def enchainees(erreur):
+    """`erreur` et toutes celles qui y restent attachées, même masquées par `from None`."""
+    vues, reste = [], [erreur]
+    while reste:
+        e = reste.pop()
+        if e is not None and e not in vues:
+            vues.append(e)
+            reste += [e.__cause__, e.__context__]
+    return vues
+
+
+def tout_dire(erreur):
+    """Tout ce qu'un journal ou un outil de suivi d'erreurs peut tirer de `erreur`."""
+    textes = ["".join(traceback.format_exception(erreur))]
+    for e in enchainees(erreur):
+        textes += [str(e), repr(e), repr(e.args), repr(vars(e))]
+        textes += [repr(getattr(e, nom, None)) for nom in ("filename", "filename2", "object")]
+    return "\n".join(textes)
 
 
 class Base(unittest.TestCase):
@@ -44,16 +72,17 @@ class Base(unittest.TestCase):
         cls.privee_pqc = pqc._b64_pem("PRIVATE KEY", pqc._pkcs8_der("ML-DSA-65", os.urandom(200)))
 
     def verifier(self, fonction, argument, cle):
-        """Ni le message ni la trace ne contiennent un morceau de la clé."""
+        """Ni l'erreur ni celles qui y sont attachées ne contiennent un morceau de la clé."""
         try:
             fonction(argument)
-        except Exception:
-            trace = traceback.format_exc()
+        except Exception as erreur:
+            dit = tout_dire(erreur)
         else:
             return
-        corps = "".join(cle.decode().splitlines()[1:-1])
-        for debut in range(0, len(corps) - 12, 4):
-            self.assertNotIn(corps[debut:debut + 12], trace)
+        for corps in ("".join(cle.decode().splitlines()[1:-1]),
+                      base64.b64encode(cle).decode()):
+            for debut in range(0, len(corps) - 12, 4):
+                self.assertNotIn(corps[debut:debut + 12], dit)
 
 
 class EnMemoire(Base):
@@ -99,7 +128,7 @@ class EnMemoire(Base):
             for forme, texte in pem_abimes(cle).items():
                 for nom, fonction in self.fonctions().items():
                     with self.subTest(fonction=nom, forme=forme):
-                        self.verifier(fonction, texte.encode(), cle)
+                        self.verifier(fonction, texte.encode("utf-8", "surrogatepass"), cle)
 
     def test_cle_mal_etiquetee(self):
         """Format SEC1 sous l'en-tête PKCS8 : l'« OID » lu était un morceau de la clé."""
@@ -107,9 +136,13 @@ class EnMemoire(Base):
         sec1 = cle.private_bytes(serialization.Encoding.DER,
                                  serialization.PrivateFormat.TraditionalOpenSSL,
                                  serialization.NoEncryption())
-        with self.assertRaises(pki.PrivateKeyLoadError) as erreur:
-            pki.load_pqc_private_key_pem(pqc._b64_pem("PRIVATE KEY", sec1))
-        self.assertNotRegex(str(erreur.exception), r"\d\.\d")
+        for etiquette, lire, attendue in (
+            ("PRIVATE KEY", pki.load_pqc_private_key_pem, pki.PrivateKeyLoadError),
+            ("PUBLIC KEY", pki.load_pqc_public_key_pem, pki.PublicKeyLoadError),
+        ):
+            with self.subTest(etiquette=etiquette), self.assertRaises(attendue) as erreur:
+                lire(pqc._b64_pem(etiquette, sec1))
+            self.assertNotRegex(" ".join(str(e) for e in enchainees(erreur.exception)), r"\d\.\d")
 
     def test_les_motifs_restent_utiles(self):
         chiffree = pki.generateKeyPairBytes(algorithm="EC", private_key_password="mdp")[0]
@@ -143,37 +176,76 @@ class EnMemoire(Base):
 
 
 class ParChemin(Base):
-    """Le contenu de la clé donné à la place du chemin du fichier."""
+    """Une clé donnée à la place d'un chemin, d'un dossier ou d'un nom."""
 
-    def test_pem_donne_comme_chemin(self):
+    def fonctions(self, d):
+        ca, publique, privee = (os.path.join(d, n) for n in ("ca.pem", "pub.pem", "cle.pem"))
+        for chemin, contenu in ((ca, self.ca), (publique, self.publique), (privee, self.privee)):
+            with open(chemin, "wb") as f:
+                f.write(contenu)
+        fonctions = {
+            "validité": pki.checkCertValidity,
+            "informations": pki.getCertificateInfo,
+            "propriétaire": pki.get_owner,
+            "empreinte de clé": pki.getPublicKeyFingerprint,
+            "empreinte de certificat": pki.getCertificateFingerprint,
+            "demande": pki.parseCsr,
+        }
+
+        def ajouter(nom, fonction, corrects, a_essayer):
+            for parametre in a_essayer:
+                fonctions[f"{nom}, {parametre}"] = (
+                    lambda p, parametre=parametre: fonction(**{**corrects, parametre: p}))
+
+        sortie = ["output_folder", "output_filename"]
+        ajouter("racine", pki.createSelfSignedRootCert,
+                dict(RACINE, private_key_path=privee, output_folder=d),
+                ["private_key_path", *sortie])
+        for nom, fonction in (("cert", pki.createSignedCert), ("inter", pki.createSignedInterCert)):
+            ajouter(nom, fonction,
+                    dict(SUJET, public_key_path=publique, ca_cert_path=ca,
+                         ca_private_key_path=privee, output_folder=d),
+                    ["public_key_path", "ca_cert_path", "ca_private_key_path", "pseudo", *sortie])
+        ajouter("CRL", pki.generateCRL,
+                dict(ca_cert_path=ca, ca_private_key_path=privee, revoked_entries=[],
+                     crl_number=1, output_folder=d),
+                ["ca_cert_path", "ca_private_key_path", *sortie])
+        ajouter("révocation", pki.revokeCert,
+                dict(ca_cert_path=ca, ca_private_key_path=privee, serial_number=1,
+                     crl_number=2, output_folder=d),
+                ["ca_cert_path", "ca_private_key_path", "existing_crl_path", *sortie])
+        ajouter("paire", pki.generateKeyPair,
+                dict(uid="alice", algorithm="EC", key_directory=d, private_key_password="mdp"),
+                ["uid", "key_directory"])
+        return fonctions
+
+    def test_cle_donnee_comme_chemin(self):
+        rsa = pki.generateKeyPairBytes(key_size=2048)[0]
+        ici = os.getcwd()
+        self.addCleanup(os.chdir, ici)
+        for algorithme, cle in (("EC", self.privee), ("RSA", rsa), ("PQC", self.privee_pqc)):
+            with tempfile.TemporaryDirectory() as d:
+                os.chdir(d)  # une clé prise pour un dossier peut être créée
+                try:
+                    for nom, fonction in self.fonctions(d).items():
+                        for forme, texte in pem_abimes(cle).items():
+                            with self.subTest(cle=algorithme, fonction=nom, forme=forme):
+                                self.verifier(fonction, texte, cle)
+                                if "chemin" in nom or "_path" in nom:
+                                    self.verifier(
+                                        fonction, texte.encode("utf-8", "surrogatepass"), cle)
+                finally:
+                    os.chdir(ici)
+
+    def test_fichier_existant_non_cite(self):
+        """Le nom vient de l'appelant : il n'est pas repris non plus."""
         with tempfile.TemporaryDirectory() as d:
-            ca, publique = os.path.join(d, "ca.pem"), os.path.join(d, "pub.pem")
-            for chemin, contenu in ((ca, self.ca), (publique, self.publique)):
-                with open(chemin, "wb") as f:
-                    f.write(contenu)
-            commun = dict(SUJET, ca_cert_path=ca, output_folder=d)
-            fonctions = {
-                "racine": lambda p: pki.createSelfSignedRootCert(
-                    private_key_path=p, output_folder=d, **RACINE),
-                "cert": lambda p: pki.createSignedCert(
-                    publique, ca_private_key_path=p, **commun),
-                "inter": lambda p: pki.createSignedInterCert(
-                    publique, ca_private_key_path=p, **commun),
-                "CRL": lambda p: pki.generateCRL(ca, p, [], 1, output_folder=d),
-                "CRL, certificat": lambda p: pki.generateCRL(p, p, [], 1, output_folder=d),
-                "révocation": lambda p: pki.revokeCert(
-                    ca, p, 1, 1, existing_crl_path=p, output_folder=d),
-                "validité": pki.checkCertValidity,
-                "informations": pki.getCertificateInfo,
-                "propriétaire": pki.get_owner,
-                "empreinte de clé": pki.getPublicKeyFingerprint,
-                "empreinte de certificat": pki.getCertificateFingerprint,
-                "demande": pki.parseCsr,
-            }
-            for forme in ("intact", "une ligne"):
-                for nom, fonction in fonctions.items():
-                    with self.subTest(fonction=nom, forme=forme):
-                        self.verifier(fonction, pem_abimes(self.privee)[forme], self.privee)
+            nom = "MHcCAQEEIInvente"
+            options = dict(algorithm="EC", key_directory=d, private_key_password="mdp")
+            pki.generateKeyPair(nom, **options)
+            with self.assertRaisesRegex(pki.KeySaveError, "existe déjà") as erreur:
+                pki.generateKeyPair(nom, **options)
+            self.assertNotIn(nom, tout_dire(erreur.exception))
 
     def test_fichier_absent_types_inchanges(self):
         absent = os.path.join(tempfile.gettempdir(), "absent-de-test.pem")
@@ -184,8 +256,17 @@ class ParChemin(Base):
             (pki.parseCsr, FileNotFoundError),
         ):
             with self.subTest(fonction=fonction.__name__), \
-                    self.assertRaisesRegex(erreur, "absent-de-test"):
+                    self.assertRaisesRegex(erreur, "introuvable") as obtenue:
                 fonction(absent)
+            self.assertNotIn("absent-de-test", tout_dire(obtenue.exception))
+
+    def test_autres_erreurs_du_systeme_types_inchanges(self):
+        with tempfile.TemporaryDirectory() as d:
+            attendue = PermissionError if os.name == "nt" else IsADirectoryError
+            with self.assertRaises(attendue) as obtenue:
+                pki.parseCsr(d)  # un dossier
+            self.assertIsNotNone(obtenue.exception.errno)
+            self.assertNotIn(os.path.basename(d), tout_dire(obtenue.exception))
 
 
 if __name__ == "__main__":

@@ -1,13 +1,14 @@
 """Écriture des clés et certificats sur disque : nom sûr, rien d'écrasé sans le demander,
 clés privées aux droits restreints dès la création.
 
-Module interne, sans dépendance hors bibliothèque standard.
+Module interne. Les erreurs ne citent ni nom ni chemin reçu : voir `_load.py`.
 """
 import os
 import re
 import secrets
 import sys
 
+from ._load import system_reason
 from .exceptions import CertificateSaveError
 
 # Lettres (toutes langues), chiffres, « _ », espace et . @ + -
@@ -28,8 +29,8 @@ def check_uid(uid) -> str:
     text = str(uid)
     if not _UID.fullmatch(text) or text in (".", ".."):
         raise ValueError(
-            f"uid invalide : {text!r}. Caractères acceptés : lettres, chiffres, espace "
-            "et . _ - @ +. Pour choisir le dossier, utiliser `key_directory`."
+            "uid invalide. Caractères acceptés : lettres, chiffres, espace et . _ - @ +. "
+            "Pour choisir le dossier, utiliser `key_directory`."
         )
     return text
 
@@ -64,7 +65,7 @@ def certificate_path(folder: str, filename: str, overwrite: bool) -> str:
         filename += ".pem"
     path = os.path.join(folder, filename)
     if not overwrite:
-        refuse_existing(path, CertificateSaveError)
+        refuse_existing(path, "Certificat", CertificateSaveError)
     return path
 
 
@@ -72,13 +73,18 @@ def save_certificate(path: str, pem: bytes, overwrite: bool) -> None:
     try:
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
         write_file(path, pem, overwrite=overwrite)
+        return
     except Exception as e:
-        raise CertificateSaveError(f"Erreur lors de l'enregistrement du certificat ({path}) : {e}")
+        failure = CertificateSaveError(
+            f"Certificat non enregistré : {system_reason(e)}. Vérifier `output_folder` et "
+            "`output_filename`.")
+    raise failure
 
 
-def refuse_existing(path: str, error) -> None:
+def refuse_existing(path: str, label: str, error) -> None:
     if os.path.lexists(path):
-        raise error(f"{path} existe déjà. Rien n'a été écrit. Pour le remplacer : overwrite=True.")
+        raise error(f"{label} : le fichier existe déjà. Rien n'a été écrit. "
+                    "Pour le remplacer : overwrite=True.")
 
 
 def make_private_directory(path: str) -> None:

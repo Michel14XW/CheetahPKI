@@ -1,9 +1,13 @@
 """Lecture des fichiers, clés et certificats sans jamais citer leur contenu.
 
 Module interne. `cryptography` et le système recopient parfois dans leurs erreurs ce
-qu'ils ont reçu : l'en-tête d'un PEM mal coupé, un PEM donné à la place d'un chemin.
-Une clé privée finirait alors dans un journal.
+qu'ils ont reçu : l'en-tête d'un PEM mal coupé, une clé donnée à la place d'un chemin.
+Une clé privée finirait alors dans un journal. Aucun chemin reçu n'est donc cité, et les
+erreurs sont levées hors des blocs `except` : celle d'origine n'y reste pas attachée,
+même masquée.
 """
+import errno
+
 from cryptography import x509
 from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives import serialization
@@ -28,12 +32,13 @@ def reason(exc: Exception) -> str:
     return f"contenu illisible ({type(exc).__name__})"
 
 
-def load(loader, data, label: str, error=None):
-    """Retourne `loader(data)`. Un échec lève `error`, ou à défaut le type d'origine.
+def system_reason(exc: Exception) -> str:
+    """Motif du système, sans le chemin que `str(exc)` ajoute."""
+    return getattr(exc, "strerror", None) or type(exc).__name__
 
-    L'erreur est levée hors du bloc `except` : celle d'origine, qui peut citer le
-    contenu, n'y reste pas attachée.
-    """
+
+def load(loader, data, label: str, error=None):
+    """Retourne `loader(data)`. Un échec lève `error`, ou à défaut le type d'origine."""
     try:
         return loader(data)
     except Exception as exc:
@@ -60,14 +65,22 @@ def load_certificate(pem: bytes, label: str, error=None):
 
 
 def read_file(path, label: str, error=None) -> bytes:
-    """Contenu de `path`. Fichier absent : `error`, ou à défaut `FileNotFoundError`."""
+    """Contenu de `path`. Fichier absent : `error`, ou à défaut `FileNotFoundError`.
+
+    Les autres erreurs du système gardent leur type et leur `errno`.
+    """
+    def missing(message):
+        return error(message) if error else FileNotFoundError(errno.ENOENT, message)
+
     if "-----BEGIN" in str(path):
-        raise (error or FileNotFoundError)(
-            f"{label} : un chemin de fichier est attendu, pas le contenu d'un PEM.")
+        raise missing(f"{label} : un chemin de fichier est attendu, pas le contenu d'un PEM.")
     try:
         with open(path, "rb") as f:
             return f.read()
     except FileNotFoundError:
-        if error is None:
-            raise
-        raise error(f"{label} : fichier introuvable ({path}).") from None
+        failure = missing(f"{label} : fichier introuvable. Vérifier le chemin donné.")
+    except OSError as exc:
+        failure = OSError(exc.errno, f"{label} : lecture impossible, {system_reason(exc)}")
+    except ValueError:  # octet nul, caractère impossible dans un nom de fichier
+        failure = ValueError(f"{label} : le chemin donné n'est pas un nom de fichier valide.")
+    raise failure

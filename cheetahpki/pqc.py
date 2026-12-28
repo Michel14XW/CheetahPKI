@@ -584,8 +584,11 @@ def load_pqc_public_key_pem(pem: bytes) -> Tuple[str, bytes]:
         oid = _decode_oid(oid_bytes)
         algorithm = _algorithm_for_oid(oid)
         return algorithm, raw_pub
-    except Exception as e:
-        raise PublicKeyLoadError(f"Clé publique PQC illisible : {e}.") from None
+    except Exception:
+        # Motif fixe : ce peut être une clé privée mal étiquetée, l'« OID » lu en fait partie.
+        failure = PublicKeyLoadError(
+            "Clé publique PQC illisible : PEM mal formé, structure ou algorithme inattendu.")
+    raise failure
 
 
 def load_pqc_private_key_pem(pem: bytes, password: Optional[str] = None) -> Tuple[str, bytes]:
@@ -596,8 +599,11 @@ def load_pqc_private_key_pem(pem: bytes, password: Optional[str] = None) -> Tupl
     """
     try:
         label, der = _pem_to_der(pem, (_PQC_PRIV_LABEL, _PQC_ENC_PRIV_LABEL))
+        failure = None
     except Exception as e:
-        raise PrivateKeyLoadError(f"Clé privée PQC illisible : {e}.") from None
+        failure = PrivateKeyLoadError(f"Clé privée PQC illisible : {e}.")
+    if failure:
+        raise failure
     try:
         if label == _PQC_ENC_PRIV_LABEL:
             if not password:

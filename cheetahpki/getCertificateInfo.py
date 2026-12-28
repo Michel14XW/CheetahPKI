@@ -164,9 +164,9 @@ def getCertificateInfo(cert_pem_path: str) -> dict:
     """
     data = read_file(cert_pem_path, "Certificat", CertificateFileNotFoundError)
     if not data:
-        raise CertificateFileEmptyError(f"Fichier certificat vide : {cert_pem_path}")
+        raise CertificateFileEmptyError("Le fichier de certificat est vide.")
 
-    cert = load_certificate(data, f"Certificat ({cert_pem_path})", CertificateLoadError)
+    cert = load_certificate(data, "Certificat", CertificateLoadError)
 
     public_key = cert.public_key()
     key_algorithm, key_size_or_curve = _key_algorithm_and_size(public_key)
