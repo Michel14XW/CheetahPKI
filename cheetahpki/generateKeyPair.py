@@ -46,6 +46,18 @@ _EC_CURVES = {
     "P-521": ec.SECP521R1(),
 }
 
+
+def _private_format(algorithm: str, encrypted: bool):
+    """RSA en clair garde le format historique « BEGIN RSA PRIVATE KEY ».
+
+    Chiffré, ce format dérive la clé du mot de passe avec un seul tour de MD5 : un
+    mot de passe s'y casse vite. PKCS8 (PBES2) est donc utilisé, comme pour EC et Ed*.
+    """
+    if algorithm == "RSA" and not encrypted:
+        return serialization.PrivateFormat.TraditionalOpenSSL
+    return serialization.PrivateFormat.PKCS8
+
+
 def generateKeyPair(uid: str, key_size: int = 4096, key_directory: str = "tmp/keys",
                     private_key_password: str = None,
                     algorithm: str = "RSA", curve: str = "P-256"):
@@ -124,12 +136,7 @@ def generateKeyPair(uid: str, key_size: int = 4096, key_directory: str = "tmp/ke
         if private_key_password else serialization.NoEncryption()
     )
 
-    # RSA keeps TraditionalOpenSSL for backward compatibility; EC/Ed* require PKCS8
-    private_format = (
-        serialization.PrivateFormat.TraditionalOpenSSL
-        if algorithm == "RSA"
-        else serialization.PrivateFormat.PKCS8
-    )
+    private_format = _private_format(algorithm, bool(private_key_password))
 
     if not private_key_password:
         warnings.warn(
@@ -258,11 +265,7 @@ def generateKeyPairBytesEx(
         if is_password_protected else serialization.NoEncryption()
     )
 
-    private_format = (
-        serialization.PrivateFormat.TraditionalOpenSSL
-        if algorithm == "RSA"
-        else serialization.PrivateFormat.PKCS8
-    )
+    private_format = _private_format(algorithm, is_password_protected)
 
     private_key_pem = private_key.private_bytes(
         encoding=serialization.Encoding.PEM,

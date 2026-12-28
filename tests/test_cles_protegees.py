@@ -1,8 +1,14 @@
 """Clés privées protégées par mot de passe : format écrit, anciennes clés lisibles."""
 import os
+import tempfile
 import unittest
 from unittest import mock
 
+from cryptography import x509
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+import cheetahpki
 from cheetahpki import PrivateKeyLoadError, load_pqc_private_key_pem, pqc
 
 MDP = "mot-de-passe-de-test"
@@ -23,6 +29,52 @@ def conteneur_piege(tours):
         pqc._der_oid(pqc._PQC_ENC_CONTAINER_OID), pqc._der_utf8("ML-DSA-65"),
         pqc._der_int(tours), pqc._der_octet(b"s" * 16), pqc._der_octet(b"n" * 12),
         pqc._der_octet(b"c" * 48)))
+
+
+class CleRSA(unittest.TestCase):
+    """L'ancien format (« Proc-Type: 4,ENCRYPTED ») protège mal le mot de passe."""
+
+    def verifier_pkcs8(self, pem):
+        self.assertTrue(pem.startswith(b"-----BEGIN ENCRYPTED PRIVATE KEY-----"), pem[:40])
+        self.assertNotIn(b"DEK-Info", pem)
+        cle = serialization.load_pem_private_key(pem, MDP.encode())
+        self.assertIsInstance(cle, rsa.RSAPrivateKey)
+
+    def test_en_memoire(self):
+        self.verifier_pkcs8(cheetahpki.generateKeyPairBytes(
+            algorithm="RSA", key_size=2048, private_key_password=MDP)[0])
+
+    def test_sur_disque(self):
+        with tempfile.TemporaryDirectory() as dossier:
+            chemin, _ = cheetahpki.generateKeyPair(
+                "alice", key_size=2048, key_directory=dossier, private_key_password=MDP)
+            with open(chemin, "rb") as f:
+                self.verifier_pkcs8(f.read())
+
+    def test_les_deux_formats_servent_a_signer(self):
+        """Une clé de CA écrite par la 0.0.24 reste utilisable partout."""
+        cle = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        chiffrement = serialization.BestAvailableEncryption(MDP.encode())
+        _, sujet = cheetahpki.generateKeyPairBytes(algorithm="EC")
+        for format_, entete in (("TraditionalOpenSSL", b"-----BEGIN RSA PRIVATE KEY-----"),
+                                ("PKCS8", b"-----BEGIN ENCRYPTED PRIVATE KEY-----")):
+            with self.subTest(format=format_):
+                prive = cle.private_bytes(serialization.Encoding.PEM,
+                                          serialization.PrivateFormat[format_], chiffrement)
+                self.assertTrue(prive.startswith(entete))
+                ca = cheetahpki.createSelfSignedRootCertFromBytes(
+                    pseudo="Racine", company="ACME", city="", region="", country_code="TG",
+                    email="", valid_days=30, private_key_pem=prive, key_password=MDP)
+                racine = x509.load_pem_x509_certificate(ca)
+                commun = dict(pseudo="alice", company="ACME", department="", city="",
+                              region="", country_code="TG", email="", valid_days=10,
+                              ca_private_key_pem=prive, ca_cert_pem=ca, ca_key_password=MDP)
+                for emis in (
+                    cheetahpki.createSignedCertFromBytes(public_key_pem=sujet, **commun),
+                    cheetahpki.createSignedInterCertFromBytes(public_key_pem=sujet, **commun),
+                    cheetahpki.createSignedCertHybrid(subject_public_key_pem=sujet, **commun),
+                ):
+                    x509.load_pem_x509_certificate(emis).verify_directly_issued_by(racine)
 
 
 class ConteneurPostQuantique(unittest.TestCase):

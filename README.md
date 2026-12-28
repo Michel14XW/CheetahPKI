@@ -247,8 +247,20 @@ par la fonction. Un disque sans droits d'accès (FAT, certains partages réseau)
 n'offre pas cette protection. Sans mot de passe, un `UserWarning` est émis.
 
 **Format des clés générées :**
-- RSA → PEM `TraditionalOpenSSL` (compatibilité OpenSSL maximale).
+- RSA sans mot de passe → PEM `TraditionalOpenSSL` (`BEGIN RSA PRIVATE KEY`).
+- RSA avec mot de passe → PEM `PKCS8` chiffré (`BEGIN ENCRYPTED PRIVATE KEY`).
 - EC / Ed25519 / Ed448 → PEM `PKCS8` (standard NIST / RFC 5958).
+
+> **Clés RSA avec mot de passe créées jusqu'en 0.0.24** — Elles restent lisibles,
+> mais leur ancien format protège mal le mot de passe. Les rechiffrer :
+>
+> ```bash
+> openssl pkcs8 -topk8 -v2 aes-256-cbc -iter 600000 -in ancienne.pem -out nouvelle.pem
+> ```
+>
+> `cryptography` n'applique que 2 048 tours PBKDF2 au format PKCS8, sans réglage
+> possible. Choisir un mot de passe long et aléatoire, ou rechiffrer avec la même
+> commande pour passer à 600 000 tours.
 
 > **Tip Vault** — Pour stocker la clé privée dans HashiCorp Vault, générez dans un répertoire temporaire, lisez le PEM, envoyez-le dans Vault, puis supprimez le fichier :
 >

@@ -16,6 +16,10 @@ L'historique jusqu'à la 0.0.24 est dans le `README.md`.
   comprise, sous un autre compte doit recevoir les droits explicitement.
 - **`uid`** : lettres, chiffres, espace et `. _ - @ +`. Un chemin lève `ValueError`.
   Pour ranger par dossier, utiliser `key_directory`.
+- **Clés RSA avec mot de passe** : format PKCS8, en-tête `BEGIN ENCRYPTED PRIVATE KEY`
+  au lieu de `BEGIN RSA PRIVATE KEY`. Un programme qui cherche l'ancien en-tête doit
+  être adapté. Les clés sans mot de passe ne changent pas, et les anciennes restent
+  lisibles ; le README explique comment les rechiffrer.
 
 ### Ajouts
 - `UserWarning` quand `generateKeyPair` enregistre une clé sans mot de passe.
