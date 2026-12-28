@@ -60,7 +60,10 @@ def tout_dire(erreur):
     """Tout ce qu'un journal ou un outil de suivi d'erreurs peut tirer de `erreur`."""
     textes = ["".join(traceback.format_exception(erreur))]
     for e in enchainees(erreur):
-        textes += [str(e), repr(e), repr(e.args), repr(vars(e))]
+        # Le certificat signé est public ; il contient la clé publique, présente aussi dans
+        # le PEM d'une clé privée EC.
+        attributs = {nom: v for nom, v in vars(e).items() if nom != "certificate_pem"}
+        textes += [str(e), repr(e), repr(e.args), repr(attributs)]
         textes += [repr(getattr(e, nom, None)) for nom in ("filename", "filename2", "object")]
     return "\n".join(textes)
 

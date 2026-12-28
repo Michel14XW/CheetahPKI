@@ -944,7 +944,7 @@ cert_pem = createSignedCertFromBytes(..., extra_extensions=custom_profile)
 | `CertificateFileNotFoundError` | Fichier certificat introuvable. |
 | `CertificateFileEmptyError` | Fichier certificat vide. |
 | `CertificateLoadError` | Impossible de charger le certificat (format invalide). |
-| `CertificateSaveError` | Impossible d'enregistrer le certificat, ou fichier existant sans `overwrite=True`. |
+| `CertificateSaveError` | Impossible d'enregistrer le certificat, ou fichier existant sans `overwrite=True`. Si le certificat est déjà signé, il est dans l'attribut `certificate_pem` ; sinon `None`. |
 | `CertificateSigningError` | Erreur lors de la signature du certificat. |
 | `InvalidCertificateError` | Certificat structurellement invalide. |
 | `CertificateDateError` | Dates de validité incohérentes. |

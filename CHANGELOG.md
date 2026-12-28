@@ -85,6 +85,8 @@ installer la bibliothèque C avant `liboqs-python`.
   SHA-1 reste refusé, y compris dans MGF1.
 
 ### Ajouts
+- `CertificateSaveError.certificate_pem` : le certificat déjà signé quand son
+  enregistrement échoue (dossier impossible, nom trop long, disque plein). Il était perdu.
 - `NO_EXTENDED_KEY_USAGE`.
 - `overwrite` sur les quatre fonctions qui écrivent une clé ou un certificat.
 - `UserWarning` quand `generateKeyPair` enregistre une clé sans mot de passe.

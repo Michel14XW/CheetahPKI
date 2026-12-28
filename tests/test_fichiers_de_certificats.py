@@ -143,6 +143,35 @@ class Certificats(unittest.TestCase):
             chemin = self.emettre(fonction, "*.acme.tg", output_filename=fonction.__name__)
             self.assertEqual(pki.get_owner(chemin), "*.acme.tg")
 
+    def test_certificat_signe_rendu_si_l_ecriture_echoue(self):
+        """Dossier impossible ou nom trop long : la CA a signé, le certificat n'est pas perdu."""
+        fichier = self.racine / "fichier"
+        fichier.write_bytes(b"")
+        self.sortie = fichier / "sous-dossier"
+        privee = self.cle.read_bytes()
+
+        def racine(**options):
+            return pki.createSelfSignedRootCert(
+                private_key_path=str(self.cle), output_folder=str(self.sortie), **RACINE, **options)
+
+        for dossier, options in ((fichier / "sous-dossier", {}),
+                                 (self.racine, {"output_filename": "x" * 300})):
+            self.sortie = dossier
+            for nom, emettre in (
+                ("racine", lambda: racine(**{"output_filename": "racine", **options})),
+                ("inter", lambda: self.emettre(pki.createSignedInterCert, **options)),
+                ("final", lambda: self.emettre(pki.createSignedCert, **options)),
+            ):
+                with self.subTest(certificat=nom, **options):
+                    with self.assertRaisesRegex(pki.CertificateSaveError,
+                                                "certificate_pem") as erreur:
+                        emettre()
+                    pem = erreur.exception.certificate_pem
+                    x509.load_pem_x509_certificate(pem).verify_directly_issued_by(
+                        x509.load_pem_x509_certificate(self.ca.read_bytes() if nom != "racine"
+                                                       else pem))
+                    self.assertNotIn(privee.splitlines()[1], pem)
+
     def test_certificat_existant_jamais_ecrase_sans_le_demander(self):
         def racine(**options):
             return pki.createSelfSignedRootCert(

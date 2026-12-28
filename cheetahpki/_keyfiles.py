@@ -128,7 +128,9 @@ def save_certificate(path: str, pem: bytes, overwrite: bool) -> None:
     except Exception as e:
         failure = CertificateSaveError(
             f"Certificat non enregistré : {system_reason(e)}. Vérifier `output_folder` et "
-            "`output_filename`.")
+            "`output_filename`. Le certificat est déjà signé : le reprendre dans l'attribut "
+            "`certificate_pem` de cette erreur.")
+        failure.certificate_pem = pem
     raise failure
 
 
