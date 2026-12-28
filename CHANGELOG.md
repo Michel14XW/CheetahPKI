@@ -4,42 +4,52 @@ L'historique jusqu'à la 0.0.24 est dans le `README.md`.
 
 ## 0.1.0 (non publiée)
 
+Ferme les quatre défauts post-quantiques annoncés dans la 0.0.25. Guide : « Passer de la
+0.0.25 à la 0.1.0 » dans le `README.md`.
+
 ### Ruptures
-- **Post-quantique sans liboqs** : `generateKeyPairPQC`, `createSignedCertPQC`,
-  `PQCSigner.generate_keypair`, `PQCSigner.sign`, et `createSignedCertHybrid` avec une
-  CA à clé PQC lèvent `UnsupportedAlgorithmError`. Pour un essai en laboratoire :
-  `allow_experimental=True`. `PQC_AVAILABLE` vaut `False` et
-  `list_pqc_algorithms()["signature"]` est vide. Rien ne change avec liboqs.
-- `createSignedCertPQC` lève `ValueError` si la clé de la CA n'est pas du type annoncé
-  par `ca_algorithm`. Avant, le certificat produit était faux.
+- **ML-DSA passe par `cryptography`**, sans liboqs. `backend` vaut `"cryptography"` et
+  `raw_secret_key` est la graine de 32 octets, au lieu de la clé développée. Une clé
+  privée ML-DSA écrite par cette version ne sert pas avec la 0.0.25.
+- **Repli Python retiré.** Sans liboqs, `generateKeyPairPQC` donnait une clé ni sûre ni
+  lisible ailleurs, annoncée `is_experimental=False`. Ces clés sont refusées
+  (`UnsupportedAlgorithmError`) : les remplacer, avec leurs certificats.
+- **`PQC_BACKEND`** : `"liboqs"`, `"cryptography"` ou `"none"`. `"python_native"`
+  n'existe plus.
+- **Anciennes clés ML-DSA créées par liboqs** : relues, mais signer avec elles demande
+  encore liboqs. Leurs signatures se vérifient sans elle.
 - **Longueur des clés publiques post-quantiques** : `createSignedCertHybrid` et
   `createSignedCertPQC` lèvent `PublicKeyLoadError` si elle n'est pas celle de la norme.
-  Sans liboqs, une CA classique certifiait 14 octets quelconques comme une clé
-  ML-DSA-65. Une clé du repli Python est refusée (`UnsupportedAlgorithmError`), sauf sans
-  liboqs avec `allow_experimental=True`. `PQCSigner.verify` répond `False`.
-- `allow_experimental` n'accepte que `True` ou `False` (`TypeError`). `"False"` ou `"0"`,
-  lus dans une configuration, auraient activé le repli.
+  Une CA classique certifiait 14 octets quelconques comme une clé ML-DSA-65.
+  `PQCSigner.verify` répond `False`.
+- `createSignedCertPQC` lève `ValueError` si la clé de la CA n'est pas du type annoncé
+  par `ca_algorithm`. Avant, le certificat produit était faux.
 - **Clés post-quantiques avec mot de passe** : nouveau format, illisible par la 0.0.25 et
   avant. Le nom de l'algorithme y est protégé : changer `ML-DSA-65` en `ML-DSA-87` dans
   le fichier passait inaperçu. Les anciennes clés restent lisibles, sans cette protection.
+- **Clé privée SLH-DSA** en clair : format de la RFC 9909, lu par OpenSSL. L'ancien reste
+  lisible ici ; la 0.0.25 ne lit pas le nouveau.
+- `PQC_ALGORITHMS[...]["oqs_names"]` ne contient plus les noms Dilithium et SPHINCS+,
+  incompatibles avec les normes. Les alias comme `"Dilithium3"` sont toujours acceptés.
 
 ### Corrections
 - **`import cheetahpki` ne charge plus liboqs-python**, qui téléchargeait et compilait la
   bibliothèque C si elle manquait, puis arrêtait le programme en cas d'échec. Il est
-  chargé au premier usage post-quantique, seulement si la bibliothèque C est déjà là.
-  Elle doit donc être installée à part. `PQC_AVAILABLE` et `PQC_BACKEND` s'utilisent
-  comme avant.
-- Une clé du repli Python s'annonce `is_experimental=True`.
+  chargé au premier usage de Falcon ou de SLH-DSA, ou en lisant `PQC_BACKEND`, seulement
+  si la bibliothèque C est déjà là. Elle doit donc être installée à part.
 
 ### Ajouts
-- `list_pqc_algorithms()` : clé `experimental`.
+- **Une CA ML-DSA signe aussi avec les fonctions ordinaires** : `createSelfSignedRootCert`,
+  `createSignedInterCert`, `createSignedCert`, leurs variantes en mémoire, `generateCsr`
+  et `generateCRL`, avec ou sans mot de passe. `getCertificateInfo` donne le nom de
+  l'algorithme. Une réponse OCSP signée en ML-DSA reste refusée.
+- Lecture des clés privées ML-DSA et SLH-DSA écrites par OpenSSL. Avec mot de passe :
+  ML-DSA seulement, si le fichier contient la graine seule.
 - `PQC_ALGORITHMS` : `public_key_size`, en octets.
-- Tests avec la vraie liboqs 0.17.0, sur les 11 algorithmes du catalogue. Les certificats
-  ML-DSA et SLH-DSA sont aussi vérifiés par OpenSSL 3.5. Même travail dans la CI, mais
-  la vérification par OpenSSL y est ignorée si sa version est antérieure à la 3.5 (à
-  confirmer sur GitHub).
+- CI : tests avec la vraie liboqs 0.17.0, sur les 11 algorithmes, et vérification des
+  certificats ML-DSA et SLH-DSA par OpenSSL 3.5 ou plus.
 
-## 0.0.25 (non publiée)
+## 0.0.25 (2026-12-28)
 
 **Reste ouvert ici, corrigé en 0.1.0**, seulement pour le post-quantique :
 - sans `liboqs`, `createSignedCertHybrid` peut certifier une clé qui n'en est pas une ;
@@ -49,8 +59,8 @@ L'historique jusqu'à la 0.0.24 est dans le `README.md`.
 - dans une clé post-quantique avec mot de passe, le nom de l'algorithme n'est pas
   protégé : `ML-DSA-65` changé en `ML-DSA-87` passe inaperçu.
 
-D'ici là, ne pas utiliser les fonctions post-quantiques en production sans `liboqs`, et
-installer la bibliothèque C avant `liboqs-python`.
+Avec la 0.0.25, ne pas utiliser les fonctions post-quantiques en production sans
+`liboqs`, et installer la bibliothèque C avant `liboqs-python`.
 
 ### Ruptures
 - **OCSP** : `checkOCSPStatus` lève `OCSPCheckError` quand la réponse n'est pas

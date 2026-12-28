@@ -15,8 +15,8 @@ Qui fait le calcul :
     qui demande la bibliothèque C liboqs. Chargée au premier usage ; rien n'est jamais
     téléchargé ni compilé par ce module.
 
-Ce module n'écrit que l'enveloppe (DER, PEM) : aucun calcul cryptographique n'est fait
-ici. Le repli en Python des versions 0.0.18 à 0.0.25 est retiré.
+Ce module n'écrit que l'enveloppe (DER, PEM) : aucun algorithme cryptographique n'y est
+programmé. Le repli en Python des versions 0.0.18 à 0.0.25 est retiré.
 
 Surface publique :
     PQC_ALGORITHMS          dict {nom canonique -> métadonnées}

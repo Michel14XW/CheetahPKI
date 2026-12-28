@@ -329,6 +329,29 @@ class FonctionsOrdinaires(unittest.TestCase):
                                   common_name="a", alt_names=["a.test"])
         self.assertTrue(x509.load_pem_x509_csr(demande).is_signature_valid)
 
+    def test_variantes_avec_fichiers(self):
+        with TemporaryDirectory() as dossier:
+            racine = Path(dossier)
+            for nom in ("ca", "inter", "final"):
+                cle = pki.generateKeyPairPQC("ML-DSA-65", MDP)
+                (racine / f"{nom}.key").write_bytes(cle.private_key_pem)
+                (racine / f"{nom}.pub").write_bytes(cle.public_key_pem)
+            sortie = dict(output_folder=dossier)
+            ca = pki.createSelfSignedRootCert(
+                private_key_path=str(racine / "ca.key"), key_password=MDP,
+                output_filename="ca", **RACINE, **sortie)
+            sujet = {**SUJET, "ca_key_password": MDP, **sortie}
+            inter = pki.createSignedInterCert(
+                public_key_path=str(racine / "inter.pub"), ca_cert_path=ca,
+                ca_private_key_path=str(racine / "ca.key"), output_filename="inter", **sujet)
+            final = pki.createSignedCert(
+                public_key_path=str(racine / "final.pub"), ca_cert_path=inter,
+                ca_private_key_path=str(racine / "inter.key"), output_filename="final", **sujet)
+            ca, inter, final = (x509.load_pem_x509_certificate(Path(c).read_bytes())
+                                for c in (ca, inter, final))
+            inter.verify_directly_issued_by(ca)
+            final.verify_directly_issued_by(inter)
+
     def test_mauvais_mot_de_passe(self):
         cle = pki.generateKeyPairPQC("ML-DSA-65", MDP)
         for mdp, motif in ((None, "requis"), ("autre", "incorrect")):

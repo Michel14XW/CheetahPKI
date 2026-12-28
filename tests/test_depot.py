@@ -1,8 +1,13 @@
 """Contenu suivi par git : ni paquet construit, ni clé, ni certificat."""
+import contextlib
+import io
 import re
 import subprocess
+import textwrap
 import unittest
 from pathlib import Path
+
+from cryptography import x509
 
 import cheetahpki
 
@@ -70,6 +75,22 @@ class Readme(unittest.TestCase):
     def test_liboqs_python_jamais_conseille_seul(self):
         """Sans la bibliothèque C, il peut la télécharger et la compiler."""
         self.assertNotIn("pip install liboqs-python", lire("README.md"))
+
+    def test_exemples_post_quantiques(self):
+        """Les exemples de cette partie marchent, à la suite, tels qu'ils sont écrits."""
+        partie = lire("README.md").split("\n## Post-quantique\n")[1].split("\n## ")[0]
+        exemples = re.findall(r"^( *)```python\n(.*?)^\1```", partie, re.MULTILINE | re.DOTALL)
+        self.assertGreater(len(exemples), 5)
+        noms = {}
+        for retrait, code in exemples:
+            with self.subTest(exemple=code[:60]), contextlib.redirect_stdout(io.StringIO()):
+                exec(textwrap.dedent(code), noms)
+        for certificat, cle_ca in (("final", noms["racine"]), ("hybride", noms["ca_rsa"])):
+            x509.load_pem_x509_certificate(noms[certificat]).verify_directly_issued_by(
+                x509.load_pem_x509_certificate(cle_ca))
+        self.assertFalse(noms["vient_du_repli"](noms["cle"].public_key_pem))
+        self.assertEqual(cheetahpki.load_pqc_private_key_pem(noms["standard"], "motdepasse"),
+                         ("ML-DSA-65", noms["graine"]))
 
     def test_commandes_d_installation(self):
         commandes = re.findall(r"^pip install (.+)$", lire("README.md"), re.MULTILINE)

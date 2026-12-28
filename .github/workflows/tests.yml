@@ -69,7 +69,11 @@ jobs:
           cmake --install build
       - run: python -m pip install ".[pqc,test]"
       - name: Vérifier que liboqs est utilisée, sinon ses tests seraient ignorés
-        run: python -c "from cheetahpki import *; print(list_pqc_algorithms()); assert PQC_AVAILABLE and list_pqc_algorithms()['signature'] == list(PQC_ALGORITHMS)"
+        run: python -c "from cheetahpki import *; print(list_pqc_algorithms()); assert PQC_BACKEND == 'liboqs' and list_pqc_algorithms()['signature'] == list(PQC_ALGORITHMS)"
+      - name: Vérifier qu'OpenSSL connaît ML-DSA, sinon ses contrôles seraient ignorés
+        run: |
+          openssl version
+          openssl genpkey -algorithm ML-DSA-65 -out /dev/null
       - run: python -m pytest tests/ -q
 
   dependances:

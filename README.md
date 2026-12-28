@@ -8,9 +8,10 @@ CheetahPKI est une bibliothèque Python de cryptographie PKI pour générer des 
 
 Conçue pour être utilisée en backend Django (projet vXtend-PKI v3) mais utilisable dans tout projet Python.
 
-> **Nouveau en 0.1.0** — **Post-quantique** : sans `liboqs`, plus aucune clé ni signature
-> sans le demander ; longueur des clés vérifiée ; importer le paquet ne télécharge plus
-> rien. Lire « Ruptures » dans [CHANGELOG.md](CHANGELOG.md) avant de mettre à jour.
+> **Nouveau en 0.1.0** — **Post-quantique** : ML-DSA fonctionne sans rien installer de
+> plus : clés, certificats, CSR et CRL. L'ancien repli en Python, qui n'était pas
+> sûr, est retiré. Avant de mettre à jour :
+> [Passer de la 0.0.25 à la 0.1.0](#passer-de-la-0025-à-la-010).
 
 > **Nouveau en 0.0.25** — **Corrections de sécurité** : client OCSP, fichiers et mots de
 > passe des clés, messages d'erreur. Certaines changent le comportement : lire
@@ -83,6 +84,8 @@ Conçue pour être utilisée en backend Django (projet vXtend-PKI v3) mais utili
   - [8. Empreintes (fingerprints)](#8-empreintes-fingerprints)
   - [9. Génération et analyse de CSR](#9-génération-et-analyse-de-csr)
 - [API bytes (0.0.14)](#api-bytes-0014)
+- [Post-quantique](#post-quantique)
+  - [Passer de la 0.0.25 à la 0.1.0](#passer-de-la-0025-à-la-010)
 - [Nouveautés 0.0.16](#nouveautés-0016)
   - [KeyPairResult — paire de clés enrichie](#keypairresult--paire-de-clés-enrichie)
   - [Client OCSP — checkOCSPStatus](#client-ocsp--checkocspstatus)
@@ -104,24 +107,17 @@ Conçue pour être utilisée en backend Django (projet vXtend-PKI v3) mais utili
 | Ed25519 | 256 bits | ✅ Stable |
 | Ed448 | 448 bits | ✅ Stable |
 
-### Algorithmes post-quantiques (0.0.18)
+### Algorithmes post-quantiques
 
-| Algorithme | Famille | Niveau NIST | Norme | Statut |
-|-----------|---------|-------------|-------|--------|
-| ML-DSA-44 (Dilithium2) | Réseaux | 2 | FIPS 204 | 🧪 Expérimental |
-| ML-DSA-65 (Dilithium3) | Réseaux | 3 | FIPS 204 | 🧪 Expérimental |
-| ML-DSA-87 (Dilithium5) | Réseaux | 5 | FIPS 204 | 🧪 Expérimental |
-| Falcon-512 | Réseaux NTRU | 1 | FIPS 206 (draft) | 🧪 Expérimental |
-| Falcon-1024 | Réseaux NTRU | 5 | FIPS 206 (draft) | 🧪 Expérimental |
-| SLH-DSA-SHA2-128f/128s/192f/256f | Haché | 1–5 | FIPS 205 | 🧪 Expérimental |
-| SLH-DSA-SHAKE-128f/256f | Haché | 1–5 | FIPS 205 | 🧪 Expérimental |
+| Algorithme | Niveau NIST | Norme | Calcul fait par | Statut |
+|-----------|-------------|-------|-----------------|--------|
+| ML-DSA-44 / 65 / 87 (ex-Dilithium2 / 3 / 5) | 2 / 3 / 5 | FIPS 204 | `cryptography` | ✅ Norme définitive, échanges vérifiés avec OpenSSL et liboqs |
+| SLH-DSA-SHA2-128f / 128s / 192f / 256f | 1 / 1 / 3 / 5 | FIPS 205 | liboqs | 🧪 Essais : liboqs déconseille la production |
+| SLH-DSA-SHAKE-128f / 256f | 1 / 5 | FIPS 205 | liboqs | 🧪 Essais : liboqs déconseille la production |
+| Falcon-512 / 1024 | 1 / 5 | FIPS 206 (pas définitive) | liboqs | 🧪 Expérimental : norme et OID provisoires |
 
-> **Production :** installer d'abord la bibliothèque C
-> [liboqs](https://openquantumsafe.org/), puis `liboqs-python` (voir
-> [Installation](#installation)), qui fournit toutes les familles ci-dessus. Sans liboqs, générer une clé ou signer
-> lève `UnsupportedAlgorithmError`. Un **repli en Python** couvre **uniquement
-> ML-DSA-65**, avec l'option `allow_experimental=True` : **non interopérable** et
-> **non audité**, il est réservé à la recherche, jamais à la production. Voir [Post-quantique (0.0.18)](#post-quantique-018).
+CheetahPKI lui-même n'a pas été audité par un tiers. Détails :
+[Post-quantique](#post-quantique).
 
 Constantes exportées :
 
@@ -142,7 +138,7 @@ from cheetahpki import SUPPORTED_PQC_ALGORITHMS, PQC_ALGORITHMS, PQC_BACKEND
 #                             "SLH-DSA-SHA2-128f", "SLH-DSA-SHA2-128s",
 #                             "SLH-DSA-SHA2-192f", "SLH-DSA-SHA2-256f",
 #                             "SLH-DSA-SHAKE-128f", "SLH-DSA-SHAKE-256f")
-# PQC_BACKEND = "liboqs" | "python_native"
+# PQC_BACKEND = "cryptography" (ML-DSA) | "liboqs" (tous les algorithmes)
 ```
 
 ---
@@ -153,8 +149,8 @@ from cheetahpki import SUPPORTED_PQC_ALGORITHMS, PQC_ALGORITHMS, PQC_BACKEND
 # Depuis GitHub (branche main)
 pip install git+https://github.com/Michel14XW/cheetahpki.git
 
-# Avec le backend post-quantique de production (liboqs-python), toujours depuis ce
-# dépôt. Installer AVANT la bibliothèque C liboqs 0.17.0 (cf. OQS_INSTALL_PATH)
+# Avec Falcon et SLH-DSA (inutile pour ML-DSA), toujours depuis ce dépôt. Installer
+# AVANT la bibliothèque C liboqs 0.17.0 (cf. OQS_INSTALL_PATH)
 pip install "cheetahpki[pqc] @ git+https://github.com/Michel14XW/cheetahpki.git"
 
 # En mode éditable (dev local) + outils de test
@@ -166,12 +162,12 @@ python -m pytest tests/
 > `CHANGELOG.md`). Ajouter à l'adresse `@` et une étiquette publiée dans ce dépôt, ou
 > l'empreinte complète d'un commit : `...cheetahpki.git@<étiquette ou commit>`.
 
-**Dépendances** (0.0.23) :
+**Dépendances** (0.1.0) :
 
 | Type | Paquet | Rôle |
 |------|--------|------|
-| obligatoire | `cryptography>=50.0.0,<52` | Tout le moteur X.509 / clés / CRL / OCSP. Plancher de sécurité : les versions antérieures ont des vulnérabilités connues (pip-audit). Plafond : seules les versions majeures testées (50 et 51) sont acceptées. |
-| optionnel `[pqc]` | `liboqs-python>=0.17.0` | Backend PQC de production (ML-DSA, Falcon, SLH-DSA). Sans lui : génération et signature PQC refusées, sauf `allow_experimental=True` (ML-DSA-65, R&D). |
+| obligatoire | `cryptography>=50.0.0,<52` | Tout le moteur X.509 / clés / CRL / OCSP, et ML-DSA. Plancher de sécurité : les versions antérieures ont des vulnérabilités connues (pip-audit). Plafond : seules les versions majeures testées (50 et 51) sont acceptées. |
+| optionnel `[pqc]` | `liboqs-python>=0.17.0` | Falcon, SLH-DSA et anciennes clés ML-DSA créées par liboqs. Demande la bibliothèque C liboqs 0.17.0 ou plus, installée à part. |
 | optionnel `[test]` | `pytest>=9.0.3` | Suite `tests/`. |
 
 Le client OCSP (`checkOCSPStatus`) n'utilise que la bibliothèque standard (`urllib`).
@@ -195,7 +191,7 @@ cheetahpki/
 ├── getCertInfo.py              ← helpers unitaires (CN, serial, dates)
 ├── getCertificateInfo.py       ← extraction consolidée (nouveau 0.0.13)
 ├── extensions.py               ← DEFAULT_EXTENSIONS_BY_PROFILE (nouveau 0.0.16)
-├── pqc.py                       ← signatures post-quantiques ML-DSA/Falcon/SLH-DSA (nouveau 0.0.18)
+├── pqc.py                       ← signatures post-quantiques ML-DSA/SLH-DSA/Falcon (nouveau 0.0.18)
 ├── fingerprint.py              ← empreintes SHA-256 de certificat et de clé publique
 └── exceptions.py               ← hiérarchie d'exceptions typées (+ OCSPCheckError 0.0.16)
 ```
@@ -454,7 +450,7 @@ info["validity_start"]                # datetime UTC
 info["validity_end"]                  # datetime UTC
 info["days_remaining"]                # int
 info["is_expired"]                    # bool
-info["key_algorithm"]                 # "RSA" | "EC" | "Ed25519" | "Ed448"
+info["key_algorithm"]                 # "RSA" | "EC" | "Ed25519" | "Ed448" | "ML-DSA-65"…
 info["key_size_or_curve"]             # "2048" | "secp256r1" | "256" | ...
 info["signature_algorithm"]           # "sha256WithRSAEncryption" | ...
 info["fingerprint_sha256"]            # "AA:BB:..."
@@ -663,77 +659,135 @@ totale.
 
 ---
 
-## Post-quantique (0.0.18)
+## Post-quantique
 
-CheetahPKI 0.0.18 introduit un module `pqc` qui ajoute le support des schémas de
-signature résistants à l'ordinateur quantique normalisés (ou en cours de
-normalisation) par le NIST : **ML-DSA** (FIPS 204, ex-Dilithium), **Falcon**
-(FN-DSA, FIPS 206 *draft*) et **SLH-DSA** (FIPS 205, ex-SPHINCS+).
+Trois familles de signatures prévues pour résister à un ordinateur quantique. Le module
+`pqc` encode les clés et les certificats ; aucun algorithme cryptographique n'y est
+programmé.
 
-### Stratégie en deux couches
+| Famille | Calcul fait par | À installer en plus | Norme |
+|---|---|---|---|
+| **ML-DSA** (ex-Dilithium) | `cryptography` | rien | FIPS 204, définitive |
+| **SLH-DSA** (ex-SPHINCS+) | liboqs | liboqs et `liboqs-python` | FIPS 205, définitive |
+| **Falcon** (FN-DSA) | liboqs | liboqs et `liboqs-python` | FIPS 206, pas encore définitive |
 
-1. **liboqs (production)** — si `liboqs-python` est installé, *tous* les
-   algorithmes du catalogue sont disponibles, via la bibliothèque C
-   [Open Quantum Safe](https://openquantumsafe.org/).
-2. **Repli Python (recherche)** — si liboqs est absent, générer une clé ou signer
-   lève `UnsupportedAlgorithmError`. L'option `allow_experimental=True` autorise
-   **ML-DSA-65** en Python pur. Une signature produite ainsi n'est vérifiable que
-   par ce module : code **non interopérable** avec liboqs/OpenSSL et **non audité**,
-   RECHERCHE / DÉMO uniquement. Vérifier et relire une clé ne demandent pas l'option.
+**Par défaut, choisir ML-DSA-65.** Le projet liboqs écrit lui-même qu'il
+[ne recommande pas sa bibliothèque en production](https://github.com/open-quantum-safe/liboqs#limitations-and-security) :
+garder Falcon et SLH-DSA pour des essais.
 
-Installer la bibliothèque C soi-même : `liboqs-python` sait la télécharger et la compiler,
-mais CheetahPKI ne le laisse pas faire. Elle est cherchée au premier usage
-post-quantique, dans le système et dans `OQS_INSTALL_PATH` (à défaut `~/_oqs`).
-
-L'option existe sur `generateKeyPairPQC`, `createSignedCertPQC`,
-`createSignedCertHybrid` et `PQCSigner`. Une clé publique produite par le repli n'est
-certifiée que sans liboqs et avec cette option ; toute clé post-quantique dont la
-longueur n'est pas celle de la norme est refusée.
+Pour ces deux familles, installer la bibliothèque C soi-même (voir
+[Installation](#installation)) : `liboqs-python` sait la télécharger et la compiler, mais
+CheetahPKI ne le laisse pas faire. Elle est cherchée au premier usage de Falcon ou de
+SLH-DSA, ou en lisant `PQC_BACKEND`, dans le système et dans `OQS_INSTALL_PATH` (à défaut
+`~/_oqs`).
 
 ```python
-from cheetahpki import PQC_BACKEND, PQC_AVAILABLE, list_pqc_algorithms
-print(PQC_AVAILABLE)          # True seulement si liboqs est là
-print(PQC_BACKEND)            # "liboqs" ou "python_native"
-print(list_pqc_algorithms())  # "signature" : utilisables ; "experimental" : avec l'option
+from cheetahpki import PQC_AVAILABLE, PQC_BACKEND, PQCSigner, list_pqc_algorithms
+
+print(PQC_AVAILABLE)                       # True : au moins un algorithme utilisable
+print(PQC_BACKEND)                         # "cryptography" (ML-DSA seul) ou "liboqs" (tous)
+print(list_pqc_algorithms()["signature"])  # les algorithmes utilisables ici
+print(PQCSigner("ML-DSA-65").backend)      # "cryptography", même si liboqs est là
 ```
 
-### Génération de clés — `generateKeyPairPQC`
+`PQC_AVAILABLE` vaut `False` et `PQC_BACKEND` vaut `"none"` seulement si `cryptography`
+vient d'une distribution liée à un OpenSSL antérieur à la 3.5, sans liboqs. Installer
+alors le paquet de PyPI. Un algorithme indisponible lève `UnsupportedAlgorithmError`.
 
-Retourne un `PQCKeyPairResult` (dataclass `frozen`) calqué sur `KeyPairResult`
-classique (mêmes champs `private_key_pem` / `public_key_pem` /
-`is_password_protected` / `fingerprint_sha256`), enrichi de `backend` et
-`is_experimental`. La clé publique est encodée en **SubjectPublicKeyInfo** PEM,
-la clé privée en **PKCS#8** PEM (ou, si un mot de passe est fourni, dans un
-conteneur chiffré `PQC ENCRYPTED PRIVATE KEY` — PBKDF2-SHA256 + AES-256-GCM).
+### Génération de clés — `generateKeyPairPQC`
 
 ```python
 from cheetahpki import generateKeyPairPQC, load_pqc_private_key_pem
 
-kp = generateKeyPairPQC("ML-DSA-65")            # alias acceptés : "Dilithium3"
-print(kp.key_algorithm, kp.backend, kp.fingerprint_sha256)
+cle = generateKeyPairPQC("ML-DSA-65")            # ou l'ancien nom "Dilithium3"
+print(cle.key_algorithm, cle.backend, cle.fingerprint_sha256)
 
-# Clé privée chiffrée
-kpe = generateKeyPairPQC("ML-DSA-65", private_key_password="motdepasse")
-alg, raw_secret = load_pqc_private_key_pem(kpe.private_key_pem, "motdepasse")
+protegee = generateKeyPairPQC("ML-DSA-65", private_key_password="motdepasse")
+algorithme, graine = load_pqc_private_key_pem(protegee.private_key_pem, "motdepasse")
 ```
 
-### Certificat X.509 signé par une CA PQC — `createSignedCertPQC`
+Le `PQCKeyPairResult` a les champs de `KeyPairResult`, plus `backend` et
+`is_experimental` (`True` pour Falcon seulement).
 
-`cryptography` ne sait pas (encore) signer un certificat X.509 avec une clé
-ML-DSA/Falcon/SLH-DSA. CheetahPKI encode donc lui-même le **TBSCertificate**
-(RFC 5280) et le signe via le backend PQC ; l'OID de signature provient du
-catalogue `PQC_ALGORITHMS`. Le certificat produit se charge avec
-`cryptography.x509.load_pem_x509_certificate` (extensions BasicConstraints,
-KeyUsage, EKU, SAN, SKI, AKI, AIA, CRLDP comprises).
+| | Format | Lu par OpenSSL 3.5 et plus |
+|---|---|---|
+| Clé publique | SubjectPublicKeyInfo | oui, sauf Falcon |
+| Clé privée ML-DSA, sans mot de passe | PKCS#8, graine de 32 octets (RFC 9881) | oui |
+| Clé privée SLH-DSA, sans mot de passe | PKCS#8 (RFC 9909) | oui |
+| Clé privée Falcon, sans mot de passe | PKCS#8, sans norme | non |
+| Clé privée avec mot de passe | `PQC ENCRYPTED PRIVATE KEY`, propre à CheetahPKI (PBKDF2-SHA256, 600 000 tours, AES-256-GCM) | non |
+
+Le format avec mot de passe détecte toute modification du fichier. Pour donner une clé
+ML-DSA protégée à un autre logiciel, l'écrire au format standard :
 
 ```python
-from cheetahpki import generateKeyPairPQC, createSignedCertPQC
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import mldsa
 
-ca   = generateKeyPairPQC("ML-DSA-65")
-leaf = generateKeyPairPQC("ML-DSA-65")
+standard = mldsa.MLDSA65PrivateKey.from_seed_bytes(graine).private_bytes(
+    serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+    serialization.BestAvailableEncryption(b"motdepasse"))
+```
 
+CheetahPKI relit ce format, et les clés ML-DSA écrites en clair par OpenSSL. Une clé
+chiffrée par OpenSSL n'est lue que si elle contient la graine seule
+(`-provparam ml-dsa.output_formats=seed-only`).
+
+### CA en ML-DSA avec les fonctions ordinaires
+
+`createSelfSignedRootCert`, `createSignedInterCert`, `createSignedCert`, `generateCRL`,
+leurs variantes en mémoire et `generateCsr` acceptent une clé ML-DSA, avec ou sans mot de
+passe. `signature_hash` est alors sans effet.
+
+```python
+from cheetahpki import createSelfSignedRootCertFromBytes, createSignedCertFromBytes
+
+racine = createSelfSignedRootCertFromBytes(
+    pseudo="ACME Root", company="ACME", city="Lomé", region="Maritime", country_code="TG",
+    email="", valid_days=3650,
+    private_key_pem=protegee.private_key_pem, key_password="motdepasse")
+
+final = createSignedCertFromBytes(
+    public_key_pem=cle.public_key_pem, pseudo="alice", company="ACME", department="IT",
+    city="Lomé", region="Maritime", country_code="TG", email="alice@acme.tg", valid_days=365,
+    ca_private_key_pem=protegee.private_key_pem, ca_cert_pem=racine,
+    ca_key_password="motdepasse")
+```
+
+`checkOCSPStatus` refuse encore une réponse OCSP signée en ML-DSA.
+
+### Clé du sujet et clé de la CA de familles différentes — `createSignedCertHybrid`
+
+Pour tous les algorithmes, dont Falcon et SLH-DSA. La clé de la CA peut être classique
+(RSA, EC, Ed25519, Ed448) ou post-quantique.
+
+```python
+from cheetahpki import createSignedCertHybrid, generateKeyPairBytes
+
+cle_rsa, _ = generateKeyPairBytes(key_size=2048)
+ca_rsa = createSelfSignedRootCertFromBytes(
+    pseudo="CA RSA", company="ACME", city="", region="", country_code="TG", email="",
+    valid_days=3650, private_key_pem=cle_rsa)
+
+hybride = createSignedCertHybrid(
+    subject_public_key_pem=cle.public_key_pem, pseudo="alice", company="ACME",
+    department="IT", city="Lomé", region="Maritime", country_code="TG",
+    email="alice@acme.tg", valid_days=365, ca_private_key_pem=cle_rsa, ca_cert_pem=ca_rsa)
+```
+
+Une clé publique post-quantique dont la longueur n'est pas celle de la norme est refusée
+(`PublicKeyLoadError`).
+
+### CA post-quantique sans son certificat — `createSignedCertPQC`
+
+Le nom de la CA est donné dans `ca_subject`. L'e-mail du sujet va dans le SAN.
+
+```python
+from cheetahpki import createSignedCertPQC
+
+ca = generateKeyPairPQC("ML-DSA-65")
 cert_pem = createSignedCertPQC(
-    subject_public_key_pem=leaf.public_key_pem,
+    subject_public_key_pem=cle.public_key_pem,
     pseudo="alice", company="ACME", department="IT",
     city="Lomé", region="Maritime", country_code="TG",
     email="alice@acme.tg", valid_days=365,
@@ -758,6 +812,39 @@ Dictionnaire `{nom canonique -> métadonnées}` : `oid`, `family`, `type`
 
 > ⚠ **OID Falcon provisoires** : FN-DSA (FIPS 206) n'est pas finalisé ; les OID
 > utilisés (`1.3.9999.3.*`) sont ceux d'interopérabilité OQS et changeront.
+
+### Passer de la 0.0.25 à la 0.1.0
+
+1. **Garder une copie des clés.** Une clé privée ML-DSA ou SLH-DSA, ou une clé
+   post-quantique avec mot de passe, écrite par la 0.1.0 ne sert plus avec la 0.0.25.
+2. **Savoir d'où viennent les clés ML-DSA existantes.**
+
+   | Clé créée par la 0.0.25 ou avant | Avec la 0.1.0 |
+   |---|---|
+   | Avec liboqs | Relue. Signer avec elle demande encore liboqs ; vérifier ne la demande plus |
+   | Sans liboqs (repli Python) | Refusée. Elle n'a jamais été sûre : créer une nouvelle clé et remplacer ses certificats |
+
+   ```python
+   from cheetahpki import load_pqc_public_key_pem
+
+   def vient_du_repli(cle_publique_pem):
+       return len(load_pqc_public_key_pem(cle_publique_pem)[1]) == 6184
+   ```
+
+3. **Chercher ces noms dans son code.**
+
+   | 0.0.25 | 0.1.0 |
+   |---|---|
+   | `PQC_BACKEND == "python_native"` | N'existe plus : `"cryptography"` ou `"liboqs"` |
+   | `PQC_BACKEND == "liboqs"` avant d'utiliser ML-DSA | Inutile |
+   | `cle.backend == "liboqs"` pour ML-DSA | `"cryptography"` |
+   | `raw_secret_key` de ML-DSA : 2 560, 4 032 ou 4 896 octets | Graine de 32 octets |
+   | `createSignedCertPQC` avec un `ca_algorithm` qui n'est pas celui de la clé | `ValueError` |
+
+4. **Garder liboqs seulement** pour Falcon, SLH-DSA ou d'anciennes clés ML-DSA, en 0.17.0
+   ou plus. La bibliothèque C n'est plus téléchargée toute seule.
+5. Ouvrir une ancienne clé avec mot de passe et l'enregistrer à nouveau : le nom de
+   l'algorithme n'était pas protégé dans l'ancien format.
 
 ---
 
@@ -797,7 +884,7 @@ intégrations qui veulent les métadonnées enrichies basculent simplement vers
 
 Client OCSP minimal (RFC 6960) basé uniquement sur `cryptography` et la
 stdlib (`urllib`) — aucune dépendance HTTP tierce, ce qui simplifie le
-packaging et reste cohérent avec `cryptography>=43.0.3`.
+packaging.
 
 ```python
 from cheetahpki import checkOCSPStatus, OCSPCheckError
