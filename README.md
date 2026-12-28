@@ -249,11 +249,16 @@ priv, pub = generateKeyPair(uid="frank", algorithm="Ed448")
 n'est écrit, sauf avec `overwrite=True`. Sous Windows, « Alice » et « alice »
 désignent le même fichier.
 
-**Après un arrêt brutal** (`kill`, coupure de courant), la clé privée n'est jamais
-perdue, mais la clé publique peut être seule, ou ne plus correspondre à la clé privée.
-L'appel suivant refuse d'écrire et le dit ; avec un autre mot de passe, il ne peut pas
-comparer les deux clés. Ne pas utiliser `overwrite=True` si la clé privée sert :
-recalculer la clé publique.
+**Après un arrêt brutal** (`kill`, coupure de courant), l'ancienne clé privée n'est
+jamais perdue, mais la clé publique peut être seule, ou ne plus correspondre à la clé
+privée. L'appel suivant refuse d'écrire et le dit ; avec un autre mot de passe, il ne
+peut pas comparer les deux clés.
+
+- **Clé publique seule** : la nouvelle clé privée n'existe que dans un fichier `.tmp`.
+  Vérifier que la clé privée n'est pas rangée ailleurs, puis relancer la génération avec
+  `overwrite=True`.
+- **Clé privée présente** : ne pas utiliser `overwrite=True` si elle sert, mais
+  recalculer la clé publique.
 
 ```bash
 openssl pkey -in alice_private_key.pem -pubout -out alice_public_key.pem
