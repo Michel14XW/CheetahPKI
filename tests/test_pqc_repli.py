@@ -80,6 +80,9 @@ class SansLiboqs(unittest.TestCase):
         self.assertEqual((liste["backend"], liste["signature"], liste["experimental"]),
                          ("python_native", [], ["ML-DSA-65"]))
 
+    def test_cle_du_repli_annoncee_experimentale(self):
+        self.assertIs(self.cle.is_experimental, True)
+
     def test_generation_refusee(self):
         with self.refuse():
             self.pqc.generateKeyPairPQC()
@@ -205,6 +208,8 @@ class AvecLiboqsSimulee(unittest.TestCase):
         self.assertEqual(pqc.list_pqc_algorithms()["signature"], ["ML-DSA-65", "Falcon-512"])
         cle = pqc.generateKeyPairPQC("ML-DSA-65")
         self.assertEqual((cle.backend, cle.raw_secret_key), ("liboqs", b"secrete"))
+        self.assertIs(cle.is_experimental, False)
+        self.assertIs(pqc.generateKeyPairPQC("Falcon-512").is_experimental, True)
         pqc.createSignedCertPQC(
             subject_public_key_pem=cle.public_key_pem, **SUJET,
             ca_private_key_pem=cle.private_key_pem, ca_subject=NOM_CA)

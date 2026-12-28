@@ -18,6 +18,9 @@ L'historique jusqu'à la 0.0.24 est dans le `README.md`.
   ML-DSA-65. Une clé du repli Python est refusée (`UnsupportedAlgorithmError`), sauf sans
   liboqs avec `allow_experimental=True`. `PQCSigner.verify` répond `False`.
 
+### Corrections
+- Une clé du repli Python s'annonce `is_experimental=True`.
+
 ### Ajouts
 - `list_pqc_algorithms()` : clé `experimental`.
 - `PQC_ALGORITHMS` : `public_key_size`, en octets.

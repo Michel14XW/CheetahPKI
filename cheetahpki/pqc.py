@@ -754,7 +754,8 @@ class PQCKeyPairResult:
         is_password_protected (bool): True si la clé privée est chiffrée.
         fingerprint_sha256 (str): empreinte SHA-256 de la clé publique brute (hex ":").
         backend (str): "liboqs" ou "python_native".
-        is_experimental (bool): True si l'OID/algorithme n'est pas définitif.
+        is_experimental (bool): True si la clé vient du repli Python, ou si
+            l'OID/algorithme n'est pas définitif (Falcon).
         raw_public_key (bytes): clé publique brute.
         raw_secret_key (bytes): clé secrète brute (NE PAS persister hors Vault).
     """
@@ -823,7 +824,7 @@ def generateKeyPairPQC(
         is_password_protected=is_protected,
         fingerprint_sha256=fp,
         backend=signer.backend,
-        is_experimental=bool(signer.meta.get("experimental")),
+        is_experimental=signer.backend != "liboqs" or signer.meta["experimental"],
         raw_public_key=raw_pub,
         raw_secret_key=raw_sec,
     )
