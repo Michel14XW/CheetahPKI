@@ -52,8 +52,6 @@ class Versions(unittest.TestCase):
         self.assertIn(f"`{pqc}`", lire("README.md"))
         ci = lire(".github/workflows/tests.yml")
         self.assertIn(f'"=={minimum}", ">={int(plafond) - 1},<{plafond}"', ci)
-        pqc = re.search(r'"pqc": \["(.+?)"\]', lire("setup.py"))[1]
-        self.assertIn(f"`{pqc}`", lire("README.md"))
 
     def test_versions_vulnerables_de_liboqs_refusees(self):
         """Jusqu'à 0.16.0.1, une signature ML-DSA peut être falsifiée."""
@@ -68,6 +66,10 @@ class Readme(unittest.TestCase):
         """La 0.0.23 demandait liboqs-python 0.14, quel que soit le minimum actuel."""
         entree = lire("README.md").split("### 0.0.23 ")[1].split("\n### ")[0]
         self.assertIn("`liboqs-python>=0.14`", entree)
+
+    def test_liboqs_python_jamais_conseille_seul(self):
+        """Sans la bibliothèque C, il peut la télécharger et la compiler."""
+        self.assertNotIn("pip install liboqs-python", lire("README.md"))
 
     def test_commandes_d_installation(self):
         commandes = re.findall(r"^pip install (.+)$", lire("README.md"), re.MULTILINE)

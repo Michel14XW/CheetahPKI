@@ -116,9 +116,9 @@ Conçue pour être utilisée en backend Django (projet vXtend-PKI v3) mais utili
 | SLH-DSA-SHA2-128f/128s/192f/256f | Haché | 1–5 | FIPS 205 | 🧪 Expérimental |
 | SLH-DSA-SHAKE-128f/256f | Haché | 1–5 | FIPS 205 | 🧪 Expérimental |
 
-> **Production :** installer `liboqs-python` (voir [Installation](#installation)) qui
-> fournit toutes les familles ci-dessus via la bibliothèque C
-> [liboqs](https://openquantumsafe.org/). Sans liboqs, générer une clé ou signer
+> **Production :** installer d'abord la bibliothèque C
+> [liboqs](https://openquantumsafe.org/), puis `liboqs-python` (voir
+> [Installation](#installation)), qui fournit toutes les familles ci-dessus. Sans liboqs, générer une clé ou signer
 > lève `UnsupportedAlgorithmError`. Un **repli en Python** couvre **uniquement
 > ML-DSA-65**, avec l'option `allow_experimental=True` : **non interopérable** et
 > **non audité**, il est réservé à la recherche, jamais à la production. Voir [Post-quantique (0.0.18)](#post-quantique-018).
