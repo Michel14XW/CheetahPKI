@@ -33,6 +33,11 @@ Ferme les quatre défauts post-quantiques annoncés dans la 0.0.25. Guide : « P
   incompatibles avec les normes. Les alias comme `"Dilithium3"` sont toujours acceptés.
 
 ### Corrections
+- **`getCertificateInfo` plantait sur tout certificat qui a un nom DNS**
+  (`AttributeError`). **La 0.0.25 et les versions d'avant ont ce défaut** : passer à la
+  0.1.0 pour lire ces certificats.
+- `parseCsr` rendait les adresses IP sous la forme `<IPAddress(value=10.0.0.5)>`. Il rend
+  `10.0.0.5`, que `createSignedCert` accepte.
 - **`import cheetahpki` ne charge plus liboqs-python**, qui téléchargeait et compilait la
   bibliothèque C si elle manquait, puis arrêtait le programme en cas d'échec. Il est
   chargé au premier usage de Falcon ou de SLH-DSA, ou en lisant `PQC_BACKEND`, seulement

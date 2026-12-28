@@ -31,7 +31,7 @@ def parseCsr(csr_file_path: str) -> dict:
             if isinstance(name, x509.DNSName):
                 alt_names.append(name.value)
             elif isinstance(name, x509.IPAddress):
-                ip_addresses.append(str(name))
+                ip_addresses.append(str(name.value))
     except x509.ExtensionNotFound:
         pass
 

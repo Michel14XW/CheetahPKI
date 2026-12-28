@@ -62,9 +62,9 @@ def _extract_san(cert) -> dict:
     except x509.ExtensionNotFound:
         return {"dns": [], "ip": [], "email": []}
     return {
-        "dns": [v.value for v in san.get_values_for_type(x509.DNSName)],
+        "dns": list(san.get_values_for_type(x509.DNSName)),
         "ip": [str(v) for v in san.get_values_for_type(x509.IPAddress)],
-        "email": [v for v in san.get_values_for_type(x509.RFC822Name)],
+        "email": list(san.get_values_for_type(x509.RFC822Name)),
     }
 
 
