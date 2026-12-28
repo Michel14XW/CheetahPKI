@@ -17,6 +17,9 @@ from repondeur_ocsp import (HEURE, JOUR, Pki, emettre, en_rsa_pss, maintenant, n
 from temporaire import TemporaryDirectory
 
 MINUTE = datetime.timedelta(minutes=1)
+# Début de `thisUpdate`, une date de 15 caractères « 20... ». Il suit le statut ([2] UNKNOWN,
+# [0] GOOD) : trois octets seuls se retrouvent parfois par hasard dans la signature.
+DATE = b"\x18\x0f20"
 
 
 class Base(unittest.TestCase):
@@ -96,8 +99,9 @@ class SignataireRefuse(Base):
     def test_statut_modifie_apres_signature(self):
         """REVOKED transformé en GOOD dans les octets signés."""
         revoque = self.signee_par_ca(statut=ocsp.OCSPCertStatus.UNKNOWN)
-        self.assertEqual(revoque.count(b"\x82\x00\x18"), 1)  # [2] UNKNOWN puis thisUpdate
-        self.refuse("[Ss]ignature", revoque.replace(b"\x82\x00\x18", b"\x80\x00\x18"))
+        avant, apres = (statut + b"\x00" + DATE for statut in (b"\x82", b"\x80"))
+        self.assertEqual(revoque.count(avant), 1)
+        self.refuse("[Ss]ignature", revoque.replace(avant, apres))
 
     def test_autre_ca(self):
         autre = Pki(cn="Autre CA")
@@ -235,11 +239,9 @@ class CasQueLeConstructeurNeSaitPasProduire(Base):
         self.refuse("invalide", en_rsa_pss(der, nouvelle_cle("RSA"), hashes.SHA256()), pki=p)
         inconnu = reponse(p.final, p.ca, p.cle, p.ca, statut=ocsp.OCSPCertStatus.UNKNOWN)
         falsifiee = en_rsa_pss(inconnu, p.cle, hashes.SHA256())
-        # Statut, puis date de 15 caractères « 20... » : trois octets seuls se retrouvent
-        # parfois par hasard dans la signature.
-        self.assertEqual(falsifiee.count(b"\x82\x00\x18\x0f20"), 1)
-        self.refuse("invalide", falsifiee.replace(b"\x82\x00\x18\x0f20", b"\x80\x00\x18\x0f20"),
-                    pki=p)
+        avant, apres = (statut + b"\x00" + DATE for statut in (b"\x82", b"\x80"))
+        self.assertEqual(falsifiee.count(avant), 1)
+        self.refuse("invalide", falsifiee.replace(avant, apres), pki=p)
 
     def test_rsa_pss_annonce_par_un_repondeur_a_cle_ec(self):
         self.refuse("pas une clé RSA",
