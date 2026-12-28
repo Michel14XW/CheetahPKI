@@ -49,6 +49,12 @@ fonctions post-quantiques en production sans `liboqs`.
   d'origine n'y reste pas attachée. Les types d'exception ne changent pas ; un programme
   qui cherche un texte précis dans le message, ou lit `filename`, doit être adapté.
 - Une clé post-quantique en PEM sur une seule ligne est lue, comme les autres clés.
+- **Ancienne clé perdue** : `generateKeyPair` prépare les deux fichiers à côté avant de
+  toucher aux anciens. Si l'écriture échoue (disque plein, fichier tenu ouvert par un
+  autre programme), l'ancienne paire reste en place. Deux générations simultanées dans le
+  même dossier passent l'une après l'autre ; elles pouvaient laisser la clé privée de
+  l'une avec la clé publique de l'autre. Après un arrêt brutal (`kill`, coupure), il peut
+  rester des fichiers `cheetahpki-*.tmp`, aussi protégés que les clés : les supprimer.
 - Le fichier de clé publique et les certificats ne suivent plus un lien symbolique.
 - `checkOCSPStatus` accepte une signature RSA-PSS avec SHA-256, SHA-384 ou SHA-512.
   SHA-1 reste refusé, y compris dans MGF1.

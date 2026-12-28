@@ -1,18 +1,58 @@
 """generateKeyPair : droits du fichier, uid, avertissement, affichage des résultats."""
+import errno
 import os
 import stat
+import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 import warnings
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest import mock
 
 import cheetahpki
+from cryptography.hazmat.primitives import serialization
+
 from cheetahpki import _keyfiles
 from cheetahpki import KeyPairResult, PQCKeyPairResult, generateKeyPair, generateKeyPairBytesEx
 
 MDP = "mot-de-passe-de-test"
+
+
+class Etapes:
+    """Pendant le bloc, la `rang`-ième opération sur le disque passe par `panne`."""
+
+    NOMS = ("open", "fsync", "link", "rename", "replace")
+
+    def __init__(self, rang, panne):
+        self.rang, self.panne, self.atteinte = rang, panne, None
+
+    def __enter__(self):
+        reste = iter(range(self.rang + 1))
+
+        def espionner(nom, operation):
+            def appel(*args, **kwargs):
+                if next(reste, None) == self.rang:
+                    self.atteinte = nom
+                    return self.panne(operation, *args, **kwargs)
+                return operation(*args, **kwargs)
+            return appel
+
+        self.pieges = [mock.patch.object(_keyfiles.os, n, espionner(n, getattr(os, n)))
+                       for n in self.NOMS]
+        if hasattr(_keyfiles, "_create_windows"):
+            self.pieges.append(mock.patch.object(
+                _keyfiles, "_create_windows",
+                espionner("CreateFile", _keyfiles._create_windows)))
+        for piege in self.pieges:
+            piege.start()
+        return self
+
+    def __exit__(self, *_):
+        for piege in self.pieges:
+            piege.stop()
 
 
 class FichiersDeCles(unittest.TestCase):
@@ -52,20 +92,6 @@ class FichiersDeCles(unittest.TestCase):
                 self.generer(overwrite=True)
         self.assertEqual(os.listdir(self.dossier), [])
 
-    def test_pas_de_moitie_de_paire(self):
-        """La clé publique ne peut pas être écrite : la privée ne reste pas seule."""
-        vrai = _keyfiles.write_file
-
-        def ecrire(chemin, contenu, *, private=False, overwrite=False):
-            if not private:
-                raise OSError("disque plein")
-            vrai(chemin, contenu, private=private, overwrite=overwrite)
-
-        with mock.patch.object(sys.modules["cheetahpki.generateKeyPair"], "write_file", ecrire):
-            with self.assertRaises(cheetahpki.KeySaveError):
-                self.generer()
-        self.assertEqual(os.listdir(self.dossier), [])
-
     def contenu(self):
         return {nom: Path(self.dossier, nom).read_bytes() for nom in os.listdir(self.dossier)}
 
@@ -93,6 +119,142 @@ class FichiersDeCles(unittest.TestCase):
         self.generer("Alice")
         with self.assertRaisesRegex(cheetahpki.KeySaveError, "existe déjà"):
             self.generer("alice")
+
+    def verifier_paire(self, uid="alice"):
+        """Les deux fichiers sont là, entiers, et vont ensemble."""
+        contenu = self.contenu()
+        privee = serialization.load_pem_private_key(
+            contenu[f"{uid}_private_key.pem"], MDP.encode())
+        self.assertEqual(privee.public_key(), serialization.load_pem_public_key(
+            contenu[f"{uid}_public_key.pem"]))
+
+    def pannes(self, panne):
+        """Rejoue une génération en appelant `panne` à chaque étape du disque, tour à tour.
+
+        Rend la main après chaque essai, avec l'erreur obtenue et le contenu d'avant.
+        """
+        for remplacer in (False, True):
+            for etape in range(40):
+                for nom in os.listdir(self.dossier) if os.path.exists(self.dossier) else ():
+                    os.unlink(os.path.join(self.dossier, nom))
+                if remplacer:
+                    self.generer()
+                avant = self.contenu() if remplacer else {}
+                compteur = Etapes(etape, panne)
+                erreur = None
+                with compteur:
+                    try:
+                        self.generer(overwrite=remplacer)
+                    except BaseException as e:
+                        erreur = e
+                if not compteur.atteinte:
+                    self.assertGreater(etape, 5)
+                    self.assertIsNone(erreur)
+                    break
+                with self.subTest(remplacer=remplacer, etape=etape, operation=compteur.atteinte):
+                    yield erreur, avant
+            else:
+                self.fail("nombre d'étapes inattendu")
+
+    def test_disque_plein_a_n_importe_quelle_etape(self):
+        """L'ancienne paire reste entière, ou rien n'est créé. Aucune copie ne traîne."""
+        def panne(operation, *args, **kwargs):
+            raise OSError(errno.ENOSPC, "disque plein")
+
+        for erreur, avant in self.pannes(panne):
+            if erreur is None:  # étape facultative : verrou, lien
+                self.verifier_paire()
+                self.assertEqual(len(self.contenu()), 2)
+            else:
+                self.assertIsInstance(erreur, cheetahpki.KeySaveError)
+                self.assertEqual(self.contenu(), avant)
+
+    def test_ctrl_c_a_n_importe_quelle_etape(self):
+        def panne(operation, *args, **kwargs):
+            resultat = operation(*args, **kwargs)
+            if isinstance(resultat, int):  # descripteur perdu, fermé à la fin du programme
+                os.close(resultat)
+            raise KeyboardInterrupt
+
+        for erreur, avant in self.pannes(panne):
+            self.assertIsInstance(erreur, KeyboardInterrupt)
+            cles = {nom: c for nom, c in self.contenu().items() if nom.startswith("alice")}
+            if cles != avant:
+                self.verifier_paire()
+
+    def test_arret_brutal_a_n_importe_quelle_etape(self):
+        """Jamais de clé privée vide, seule ou perdue."""
+        programme = (
+            "import os, sys\n"
+            "sys.path[:0] = sys.argv[4:6]\n"
+            "from test_fichiers_de_cles import Etapes\n"
+            "import cheetahpki\n"
+            "def panne(operation, *args, **kwargs):\n"
+            "    operation(*args, **kwargs)\n"
+            "    os._exit(9)\n"
+            "with Etapes(int(sys.argv[2]), panne):\n"
+            "    cheetahpki.generateKeyPair('alice', key_directory=sys.argv[1], algorithm='EC',\n"
+            f"        private_key_password={MDP!r}, overwrite=sys.argv[3] == '1')\n")
+        ici = Path(__file__).resolve().parent
+
+        def lancer(cas):
+            etape, remplacer = cas
+            self_dossier = os.path.join(self.racine, f"{etape}-{remplacer}")
+            if remplacer:
+                generateKeyPair("alice", key_directory=self_dossier, algorithm="EC",
+                                private_key_password=MDP)
+            code = subprocess.run([sys.executable, "-c", programme, self_dossier, str(etape),
+                                   str(int(remplacer)), str(ici.parent), str(ici)]).returncode
+            return cas, self_dossier, code
+
+        with ThreadPoolExecutor(3) as lanceur:
+            essais = list(lanceur.map(lancer, [(e, r) for r in (False, True) for e in range(14)]))
+        self.assertIn(0, [code for _, _, code in essais])
+        for (etape, remplacer), dossier, code in essais:
+            with self.subTest(etape=etape, remplacer=remplacer):
+                self.assertIn(code, (0, 9))
+                presents = {n for n in os.listdir(dossier) if n.startswith("alice")}
+                if remplacer:
+                    self.assertEqual(len(presents), 2)
+                elif presents != {"alice_public_key.pem"}:  # instant entre les deux
+                    self.assertIn(len(presents), (0, 2))
+                if "alice_private_key.pem" in presents:
+                    serialization.load_pem_private_key(
+                        Path(dossier, "alice_private_key.pem").read_bytes(), MDP.encode())
+
+    def test_cle_publique_impossible_a_remplacer(self):
+        """Cas réel, sans simulation : l'ancienne clé privée n'est pas perdue."""
+        self.generer()
+        publique = Path(self.dossier, "alice_public_key.pem")
+        avant = self.contenu()
+        if sys.platform == "win32":  # ouverte par un autre programme
+            with open(publique, "rb"), self.assertRaises(cheetahpki.KeySaveError):
+                self.generer(overwrite=True)
+            with open(Path(self.dossier, "alice_private_key.pem"), "rb"), \
+                    self.assertRaises(cheetahpki.KeySaveError):
+                self.generer(overwrite=True)
+            self.assertEqual(self.contenu(), avant)
+        else:
+            publique.unlink()
+            publique.mkdir()
+            with self.assertRaises(cheetahpki.KeySaveError):
+                self.generer(overwrite=True)
+            self.assertEqual(Path(self.dossier, "alice_private_key.pem").read_bytes(),
+                             avant["alice_private_key.pem"])
+
+    def test_appels_simultanes(self):
+        """Deux générations du même `uid` : jamais la clé privée de l'une avec l'autre."""
+        for tour in range(5):
+            depart = threading.Barrier(6)
+
+            def lancer(_):
+                depart.wait()
+                self.generer(overwrite=True)
+
+            with ThreadPoolExecutor(6) as lanceur:
+                list(lanceur.map(lancer, range(6)))
+            self.verifier_paire()
+        self.assertEqual(len(self.contenu()), 2)
 
     def test_avertit_sans_mot_de_passe(self):
         with self.assertWarnsRegex(UserWarning, "sans mot de passe"):

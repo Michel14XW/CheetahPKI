@@ -7,7 +7,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa, ec
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.asymmetric.ed448 import Ed448PrivateKey
 from ._keyfiles import (check_password, check_uid, make_private_directory, refuse_existing,
-                        write_file)
+                        write_pair)
 from ._load import system_reason
 from ._pkcs8 import encrypt_pkcs8_pem
 from .exceptions import (KeySaveError,
@@ -94,7 +94,8 @@ def generateKeyPair(uid: str, key_size: int = 4096, key_directory: str = "tmp/ke
         algorithm (str): Algorithme de clé — "RSA" (défaut), "EC", "Ed25519", "Ed448".
         curve (str): Courbe pour ECDSA — "P-256" (défaut), "P-384", "P-521" (ignoré pour RSA/Ed25519/Ed448).
         overwrite (bool): Remplacer les fichiers de même `uid`. L'ancienne clé privée est
-            alors perdue. Défaut : False, un fichier existant lève `KeySaveError`.
+            alors perdue, sauf si l'écriture échoue : l'ancienne paire reste en place.
+            Défaut : False, un fichier existant lève `KeySaveError`.
 
     Returns:
         tuple: (private_key_filename, public_key_filename)
@@ -168,23 +169,15 @@ def generateKeyPair(uid: str, key_size: int = 4096, key_directory: str = "tmp/ke
             stacklevel=2,
         )
 
+    public_key_pem = private_key.public_key().public_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PublicFormat.SubjectPublicKeyInfo,
+    )
     try:
-        write_file(private_key_filename, private_key_pem, private=True, overwrite=overwrite)
+        write_pair(private_key_filename, private_key_pem, public_key_filename, public_key_pem,
+                   overwrite=overwrite)
     except OSError as e:
-        failure = KeySaveError(f"Clé privée non enregistrée : {system_reason(e)}.")
-    if failure:
-        raise failure
-
-    public_key = private_key.public_key()
-    try:
-        write_file(public_key_filename, public_key.public_bytes(
-            encoding=serialization.Encoding.PEM,
-            format=serialization.PublicFormat.SubjectPublicKeyInfo
-        ), overwrite=overwrite)
-    except OSError as e:
-        if not overwrite:  # ne pas laisser une moitié de paire
-            os.unlink(private_key_filename)
-        failure = KeySaveError(f"Clé publique non enregistrée : {system_reason(e)}.")
+        failure = KeySaveError(f"Paire de clés non enregistrée : {system_reason(e)}.")
     if failure:
         raise failure
 

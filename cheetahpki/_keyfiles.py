@@ -3,10 +3,13 @@ clés privées aux droits restreints dès la création.
 
 Module interne. Les erreurs ne citent ni nom ni chemin reçu : voir `_load.py`.
 """
+import errno
 import os
 import re
 import secrets
 import sys
+import time
+from contextlib import contextmanager
 
 from ._load import system_reason
 from .exceptions import CertificateSaveError
@@ -22,6 +25,10 @@ _NOT_A_FILE_NAME = re.compile(r"[/\\:\x00-\x1f\x7f]")
 # Windows : le mode 600 n'y protège rien. Liste d'accès fermée (« P » : rien n'est
 # hérité du dossier), limitée au propriétaire, au système et aux administrateurs.
 _WINDOWS_SDDL = "D:P(A;;FA;;;OW)(A;;FA;;;SY)(A;;FA;;;BA)"
+
+# Attente d'un autre appel qui écrit une paire dans le même dossier (quelques
+# millisecondes en temps normal).
+_LOCK_SECONDS = 10
 
 
 def check_uid(uid) -> str:
@@ -97,22 +104,169 @@ def write_file(path: str, data: bytes, *, private: bool = False, overwrite: bool
     """Écrit `data` dans `path`. Un lien symbolique n'est jamais suivi.
 
     `private` : personne d'autre ne peut lire le fichier, même un instant.
-    Sans `overwrite`, un fichier existant lève `FileExistsError`. Avec, le contenu va
-    dans un fichier neuf du même dossier, déjà protégé, qui prend ensuite la place de
-    `path` : un ancien fichier trop ouvert est remplacé, pas réutilisé.
+    Sans `overwrite`, un fichier existant lève `FileExistsError`.
     """
-    target = f"{path}.{secrets.token_hex(8)}.tmp" if overwrite else path
-    fd = _create_private(target) if private else _create(target, 0o666)
+    temporary = _write_temporary(path, data, private)
+    try:
+        _place(temporary, path, overwrite)
+    finally:
+        _discard(temporary)
+
+
+def write_pair(private_path: str, private_data: bytes, public_path: str, public_data: bytes,
+               *, overwrite: bool = False) -> None:
+    """Écrit les deux clés d'une paire dans un même dossier, ou ne change rien.
+
+    Les deux fichiers sont d'abord écrits en entier à côté. La clé publique est mise en
+    place la première : en cas d'échec l'ancienne est remise. L'ancienne clé privée n'est
+    donc remplacée, d'un seul coup, que lorsque plus rien ne peut échouer. Un arrêt brutal
+    entre les deux laisse l'ancienne clé privée, dont la clé publique se recalcule.
+
+    Deux appels simultanés passent l'un après l'autre.
+    """
+    private_new = public_new = private_id = public_id = saved = None
+    public_placed = False
+    with _lock(os.path.dirname(private_path) or "."):
+        try:
+            private_new = _write_temporary(private_path, private_data, True)
+            public_new = _write_temporary(public_path, public_data, False)
+            private_id, public_id = os.lstat(private_new), os.lstat(public_new)
+            if overwrite:
+                saved = _save(public_path)
+            _place(public_new, public_path, overwrite)
+            public_placed = True
+            _place(private_new, private_path, overwrite)
+        except BaseException:
+            # Ctrl+C peut arriver juste après une mise en place : regarder le disque.
+            if public_id and not _is_file(private_path, private_id) and (
+                    public_placed or _is_file(public_path, public_id)):
+                try:
+                    if saved:
+                        os.replace(saved, public_path)
+                    else:
+                        os.unlink(public_path)
+                except OSError as exc:
+                    saved = None  # ne pas effacer la copie
+                    raise OSError(exc.errno, "la nouvelle clé publique est en place mais pas la "
+                                  "clé privée, qui n'a pas changé ; recalculer la clé publique "
+                                  "à partir de la clé privée")
+            raise
+        finally:
+            for temporary in (private_new, public_new, saved):
+                if temporary:
+                    _discard(temporary)
+
+
+def _temporary_name(path: str) -> str:
+    """Nom neuf dans le dossier de `path` : la mise en place ne change pas de disque."""
+    return os.path.join(os.path.dirname(path), f"cheetahpki-{secrets.token_hex(8)}.tmp")
+
+
+def _write_temporary(path: str, data: bytes, private: bool) -> str:
+    """Écrit `data` dans un fichier neuf à côté de `path`. Retourne son nom."""
+    temporary = _temporary_name(path)
+    fd = _create_private(temporary) if private else _create(temporary, 0o666)
     try:
         with os.fdopen(fd, "wb") as f:
             f.write(data)
-        if overwrite:
-            os.replace(target, path)
+            f.flush()
+            os.fsync(f.fileno())  # sinon une coupure de courant peut laisser un fichier vide
     except BaseException:
+        _discard(temporary)
+        raise
+    return temporary
+
+
+def _place(temporary: str, path: str, overwrite: bool) -> None:
+    """Donne à `temporary` le nom `path`, en une seule opération du système."""
+    if overwrite:
+        os.replace(temporary, path)
+    elif sys.platform == "win32":
+        os.rename(temporary, path)  # échoue si `path` existe
+    else:
         try:
-            os.unlink(target)
-        except OSError:
-            pass
+            os.link(temporary, path)  # échoue si `path` existe ; `rename` l'écraserait
+        except FileExistsError:
+            raise
+        except OSError:  # disque sans liens (FAT, certains partages) : réserver le nom
+            os.close(_create(path, 0o600))
+            try:
+                os.replace(temporary, path)
+            except BaseException:
+                _discard(path)
+                raise
+
+
+def _save(path: str):
+    """Copie de `path` à remettre en cas d'échec, ou `None` s'il n'existe pas."""
+    if not os.path.lexists(path):
+        return None
+    saved = _temporary_name(path)
+    options = {"follow_symlinks": False} if os.link in os.supports_follow_symlinks else {}
+    try:
+        os.link(path, saved, **options)  # même fichier : droits et propriétaire gardés
+        return saved
+    except OSError:
+        with open(path, "rb") as f:
+            return _write_temporary(path, f.read(), False)
+
+
+def _is_file(path: str, identity: os.stat_result) -> bool:
+    try:
+        return os.path.samestat(os.lstat(path), identity)
+    except OSError:
+        return False
+
+
+def _discard(path: str) -> None:
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
+
+
+@contextmanager
+def _lock(folder: str):
+    """Un seul appel à la fois écrit une paire dans `folder`, tous programmes confondus.
+
+    Le système lève le verrou si le programme s'arrête. Un disque qui ne connaît pas les
+    verrous (certains partages réseau) ne protège pas des appels simultanés.
+    """
+    deadline = time.monotonic() + _LOCK_SECONDS
+    take = _lock_windows if sys.platform == "win32" else _lock_posix
+    while (fd := take(folder)) is None:
+        if time.monotonic() > deadline:
+            raise TimeoutError(errno.ETIMEDOUT, "un autre appel écrit déjà dans ce dossier")
+        time.sleep(0.01)
+    try:
+        yield
+    finally:
+        if fd >= 0:
+            os.close(fd)
+
+
+def _lock_posix(folder: str):
+    """Descripteur du verrou, `None` s'il est pris, -1 si le disque n'en a pas."""
+    import fcntl
+    try:
+        fd = os.open(folder, os.O_RDONLY)
+    except OSError:
+        return -1
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as exc:
+        os.close(fd)
+        return None if isinstance(exc, BlockingIOError) else -1
+    return fd
+
+
+def _lock_windows(folder: str):
+    """Fichier sans partage, effacé par Windows à sa fermeture. `None` s'il est pris."""
+    try:
+        return _create_windows(os.path.join(folder, "cheetahpki.lock"), lock=True)
+    except PermissionError as exc:
+        if exc.winerror == 32:  # ouvert par un autre appel
+            return None
         raise
 
 
@@ -125,11 +279,12 @@ def _create(path: str, mode: int) -> int:
 def _create_private(path: str) -> int:
     """Crée un fichier neuf aux droits restreints. Retourne son descripteur."""
     if sys.platform == "win32":
-        return _create_private_windows(path)
+        return _create_windows(path)
     return _create(path, 0o600)
 
 
-def _create_private_windows(path: str) -> int:
+def _create_windows(path: str, lock: bool = False) -> int:
+    """Ouvre `path` sans partage : fichier neuf à la liste d'accès fermée, ou verrou."""
     import ctypes
     import msvcrt
     from ctypes import wintypes
@@ -163,11 +318,11 @@ def _create_private_windows(path: str) -> int:
             ctypes.sizeof(SecurityAttributes), descriptor, False)
         handle = create(
             path,
-            0x40000000,  # GENERIC_WRITE
-            0,           # aucun partage pendant l'écriture
-            ctypes.byref(attributes),
-            1,           # CREATE_NEW : échoue si le fichier existe
-            0x80,        # FILE_ATTRIBUTE_NORMAL
+            0x40010000 if lock else 0x40000000,  # GENERIC_WRITE, et DELETE pour le verrou
+            0,                                   # aucun partage tant qu'il est ouvert
+            None if lock else ctypes.byref(attributes),
+            4 if lock else 1,                    # OPEN_ALWAYS ; CREATE_NEW échoue s'il existe
+            0x04000080 if lock else 0x80,        # NORMAL, et DELETE_ON_CLOSE pour le verrou
             None,
         )
         if handle == wintypes.HANDLE(-1).value:

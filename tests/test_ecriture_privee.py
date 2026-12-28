@@ -89,7 +89,7 @@ class Ecriture(Dossier):
 
     def test_ne_reutilise_jamais_un_fichier_temporaire_existant(self):
         with mock.patch.object(_keyfiles.secrets, "token_hex", return_value="piege"):
-            piege = self.chemin + ".piege.tmp"
+            piege = os.path.join(self.dossier, "cheetahpki-piege.tmp")
             with open(piege, "wb"):
                 pass
             with self.assertRaises(FileExistsError):
