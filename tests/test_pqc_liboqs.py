@@ -6,9 +6,10 @@ import unittest
 from pathlib import Path
 
 from cryptography import x509
+from cryptography.hazmat.primitives import serialization
 
 import cheetahpki as pki
-from cheetahpki import PQC_ALGORITHMS, PQC_AVAILABLE, PQCSigner, PublicKeyLoadError
+from cheetahpki import PQC_ALGORITHMS, PQC_BACKEND, PQCSigner
 from cheetahpki import pqc as module_pqc
 from temporaire import TemporaryDirectory
 
@@ -34,19 +35,24 @@ def ca_auto_signee(algorithme):
         ca_algorithm=algorithme, ca_public_key_pem=cle.public_key_pem)
 
 
-@unittest.skipUnless(PQC_AVAILABLE, "liboqs absente")
+@unittest.skipUnless(PQC_BACKEND == "liboqs", "liboqs absente")
 class VraieLiboqs(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.algorithmes = pki.list_pqc_algorithms()["signature"]
 
-    def test_les_trois_ml_dsa_sont_la(self):
-        self.assertLessEqual({"ML-DSA-44", "ML-DSA-65", "ML-DSA-87"}, set(self.algorithmes))
+    @staticmethod
+    def liboqs(nom, *cle_secrete):
+        """liboqs directement, sans passer par ce paquet."""
+        return module_pqc._oqs().Signature(module_pqc._oqs_mechanism_for(nom), *cle_secrete)
+
+    def test_tout_le_catalogue_est_la(self):
+        self.assertEqual(self.algorithmes, list(PQC_ALGORITHMS))
 
     def test_longueurs_du_catalogue(self):
         for nom in self.algorithmes:
             with self.subTest(algorithme=nom), \
-                    module_pqc._oqs().Signature(PQCSigner(nom)._mechanism) as signature:
+                    self.liboqs(nom) as signature:
                 self.assertEqual(PQC_ALGORITHMS[nom]["public_key_size"],
                                  signature.details["length_public_key"])
 
@@ -62,23 +68,57 @@ class VraieLiboqs(unittest.TestCase):
                     self.assertFalse(signataire.verify(b"message", signature, fausse))
 
     def test_cle_avec_mot_de_passe(self):
-        cle = pki.generateKeyPairPQC("ML-DSA-65", MDP)
-        self.assertEqual((cle.backend, cle.is_experimental), ("liboqs", False))
-        self.assertEqual(pki.load_pqc_private_key_pem(cle.private_key_pem, MDP),
-                         ("ML-DSA-65", cle.raw_secret_key))
+        for nom, backend, experimental in (
+                ("ML-DSA-65", "cryptography", False), ("Falcon-512", "liboqs", True),
+                ("SLH-DSA-SHA2-128f", "liboqs", False)):
+            with self.subTest(algorithme=nom):
+                cle = pki.generateKeyPairPQC(nom, MDP)
+                self.assertEqual((cle.backend, cle.is_experimental), (backend, experimental))
+                self.assertEqual(pki.load_pqc_private_key_pem(cle.private_key_pem, MDP),
+                                 (nom, cle.raw_secret_key))
 
-    def test_cle_du_repli_refusee(self):
-        publique, secrete = module_pqc._Dilithium3Native().keygen()
-        pem = module_pqc._b64_pem("PUBLIC KEY", module_pqc._spki_der("ML-DSA-65", publique))
-        appel = dict(ca_private_key_pem=ca_auto_signee("ML-DSA-65")[0].private_key_pem,
-                     ca_subject=NOM_CA, **SUJET)
-        with self.assertRaisesRegex(pki.UnsupportedAlgorithmError, "repli"):
-            pki.createSignedCertPQC(subject_public_key_pem=pem, allow_experimental=True, **appel)
-        courte = module_pqc._b64_pem("PUBLIC KEY", module_pqc._spki_der("ML-DSA-65", b"k" * 14))
-        with self.assertRaisesRegex(PublicKeyLoadError, "14 octets"):
-            pki.createSignedCertPQC(subject_public_key_pem=courte, **appel)
-        with self.assertRaises(Exception):
-            PQCSigner("ML-DSA-65").sign(b"message", secrete)
+    def test_ml_dsa_signatures_echangees_dans_les_deux_sens(self):
+        for nom in ("ML-DSA-44", "ML-DSA-65", "ML-DSA-87"):
+            with self.subTest(algorithme=nom):
+                signataire = PQCSigner(nom)
+                publique, graine = signataire.generate_keypair()
+                with self.liboqs(nom) as oqs:
+                    signature = signataire.sign(b"message", graine)
+                    self.assertTrue(oqs.verify(b"message", signature, publique))
+                    self.assertFalse(oqs.verify(b"autre", signature, publique))
+                    autre = oqs.generate_keypair()
+                    signature = oqs.sign(b"message")
+                self.assertTrue(signataire.verify(b"message", signature, autre))
+                self.assertFalse(signataire.verify(b"autre", signature, autre))
+
+    def test_ancienne_cle_ml_dsa_de_liboqs_signe_encore(self):
+        """Clé écrite jusqu'en 0.0.25, en clair ou avec mot de passe, comme clé de CA."""
+        for nom in ("ML-DSA-44", "ML-DSA-65", "ML-DSA-87"):
+            with self.liboqs(nom) as oqs:
+                publique, secrete = oqs.generate_keypair(), oqs.export_secret_key()
+            p = module_pqc
+            publique = p._b64_pem("PUBLIC KEY", p._spki_der(nom, publique))
+            claire = p._b64_pem("PRIVATE KEY", p._der_seq(
+                p._der_int(0), p._algid(PQC_ALGORITHMS[nom]["oid"]),
+                p._der_octet(p._der_octet(secrete))))
+            for privee, mdp in ((claire, None), (p._encrypt_secret_pem(nom, secrete, MDP), MDP)):
+                with self.subTest(algorithme=nom, mot_de_passe=bool(mdp)):
+                    ca = pki.createSignedCertPQC(
+                        publique, **{**SUJET, "pseudo": "CA PQC"}, is_ca=True,
+                        ca_private_key_pem=privee, ca_key_password=mdp, ca_subject=NOM_CA,
+                        ca_algorithm=nom, ca_public_key_pem=publique)
+                    cert = pki.createSignedCertHybrid(
+                        pki.generateKeyPairPQC(nom).public_key_pem, **SUJET, ca_cert_pem=ca,
+                        ca_private_key_pem=privee, ca_key_password=mdp)
+                    cle = serialization.load_pem_public_key(publique)
+                    for lu in map(x509.load_pem_x509_certificate, (ca, cert)):
+                        cle.verify(lu.signature, lu.tbs_certificate_bytes)
+
+    def test_cle_privee_tronquee(self):
+        for nom in ("Falcon-512", "SLH-DSA-SHA2-128f"):
+            secrete = pki.generateKeyPairPQC(nom).raw_secret_key
+            with self.subTest(algorithme=nom), self.assertRaisesRegex(ValueError, "length"):
+                PQCSigner(nom).sign(b"message", secrete[:-1])
 
     @unittest.skipUnless(version_openssl() >= (3, 5), "OpenSSL 3.5 ou plus : ML-DSA et SLH-DSA")
     def test_certificats_verifies_par_openssl(self):
