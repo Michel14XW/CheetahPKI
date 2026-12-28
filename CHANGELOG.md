@@ -27,6 +27,9 @@ L'historique jusqu'à la 0.0.24 est dans le `README.md`.
   `extra_extensions`, utiliser `NO_EXTENDED_KEY_USAGE` : `cryptography` 51 refuse
   `x509.ExtendedKeyUsage([])`. `extended_key_usage=[]` ne change pas.
 
+- Une archive `.tar.gz` du dépôt installait le code de la 0.0.19, faille OCSP comprise,
+  sous le numéro 0.0.24 : `build/` était suivi par git.
+
 ### Ajouts
 - `NO_EXTENDED_KEY_USAGE`.
 - `UserWarning` quand `generateKeyPair` enregistre une clé sans mot de passe.
@@ -44,4 +47,7 @@ L'historique jusqu'à la 0.0.24 est dans le `README.md`.
 - README : l'installation cite une version, plus la branche `main` seule.
 
 ### Retraits
+- Du dépôt : `build/`, `dist/`, `cheetahpki.egg-info/`, `cheetahpki-0.0.12/` et
+  `cheetahpki-0.0.13/`. Une adresse qui vise `dist/` sur `main` ne marchera plus ; ces
+  fichiers restent dans l'historique. `.gitignore` écarte aussi clés et certificats.
 - `test.py` à la racine : il importait une fonction qui n'existe plus.

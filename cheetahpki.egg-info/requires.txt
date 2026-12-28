@@ -1,7 +1,0 @@
-cryptography>=50.0.0
-
-[pqc]
-liboqs-python>=0.14
-
-[test]
-pytest>=8
