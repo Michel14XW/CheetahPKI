@@ -1,8 +1,12 @@
 """Post-quantique : le repli Python n'est jamais utilisé sans l'avoir demandé."""
 import importlib.util
+import os
+import subprocess
 import sys
+import tempfile
 import types
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from cryptography import x509
@@ -17,8 +21,9 @@ def charger_pqc(oqs):
     nom = "cheetahpki._pqc_essai"
     spec = importlib.util.spec_from_file_location(nom, pqc_installe.__file__)
     module = importlib.util.module_from_spec(spec)
-    with mock.patch.dict(sys.modules, {"oqs": oqs, nom: module}):
+    with mock.patch.dict(sys.modules, {nom: module}):
         spec.loader.exec_module(module)
+    module._oqs = lambda: oqs
     return module
 
 
@@ -51,6 +56,54 @@ def fausse_liboqs():
     module.Signature = Signature
     module.get_enabled_sig_mechanisms = lambda: ["ML-DSA-65", "Falcon-512"]
     return module
+
+
+class ImportSansEffet(unittest.TestCase):
+    """`import oqs` peut télécharger, compiler, puis lever SystemExit."""
+
+    FAUX_OQS = "import pathlib\npathlib.Path(__file__).with_name('trace').touch()\n"
+
+    def executer(self, code, fin_du_module, **env):
+        """Lance `code` avec un faux module `oqs`. Retourne (sortie, module importé ?)."""
+        with tempfile.TemporaryDirectory() as dossier:
+            Path(dossier, "oqs.py").write_text(self.FAUX_OQS + fin_du_module, encoding="utf-8")
+            chemins = [dossier, str(Path(pki.__file__).parent.parent)]
+            env = {**os.environ, "PYTHONPATH": os.pathsep.join(chemins),
+                   "OQS_INSTALL_PATH": dossier, "PYTHONIOENCODING": "utf-8", **env}
+            fini = subprocess.run([sys.executable, "-c", code], env=env, cwd=dossier,
+                                  capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(fini.returncode, 0, fini.stderr)
+            return fini.stdout.split(), Path(dossier, "trace").exists()
+
+    def test_import_du_paquet(self):
+        self.assertEqual(self.executer("import cheetahpki", "raise SystemExit(1)"), ([], False))
+
+    def test_sans_bibliotheque_c_oqs_n_est_jamais_importe(self):
+        code = ("import ctypes.util; ctypes.util.find_library = lambda nom: None\n"
+                "from cheetahpki import PQC_AVAILABLE, PQC_BACKEND, pqc\n"
+                "print(PQC_AVAILABLE, PQC_BACKEND, pqc.PQC_AVAILABLE)")
+        self.assertEqual(self.executer(code, "raise SystemExit(1)"),
+                         (["False", "python_native", "False"], False))
+
+    def test_echec_du_chargement_de_oqs(self):
+        code = ("from cheetahpki import pqc; pqc._liboqs_library_found = lambda: True\n"
+                "print(pqc.PQC_AVAILABLE, pqc.PQC_BACKEND)")
+        for fin in ("raise SystemExit(1)", "raise RuntimeError('non')", "import absent_du_pc"):
+            with self.subTest(fin=fin):
+                self.assertEqual(self.executer(code, fin), (["False", "python_native"], True))
+
+    def test_oqs_utilise_quand_la_bibliotheque_c_est_la(self):
+        code = ("from cheetahpki import pqc; pqc._liboqs_library_found = lambda: True\n"
+                "import cheetahpki as p\n"
+                "print(p.PQC_AVAILABLE, p.PQC_BACKEND, *p.list_pqc_algorithms()['signature'])")
+        self.assertEqual(
+            self.executer(code, "get_enabled_sig_mechanisms = lambda: ['ML-DSA-65']"),
+            (["True", "liboqs", "ML-DSA-65"], True))
+
+    def test_nom_inconnu(self):
+        for module in (pki, pqc_installe):
+            with self.assertRaises(AttributeError):
+                module.PQC_INCONNU
 
 
 SUJET = dict(pseudo="alice", company="ACME", department="", city="", region="",

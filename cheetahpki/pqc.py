@@ -14,7 +14,8 @@ de vXtend-PKI, dont ce module est la promotion dans la bibliothèque) :
   Niveau 1 — liboqs (recommandé en production) :
       Binding Python `liboqs-python` (https://openquantumsafe.org/). Couvre la
       totalité des algorithmes ci-dessus. Installation : `pip install liboqs-python`
-      (nécessite la bibliothèque C liboqs compilée).
+      (nécessite la bibliothèque C liboqs compilée). Chargé au premier usage ; rien
+      n'est jamais téléchargé ni compilé par ce module.
 
   Niveau 2 — Implémentation Python native (RECHERCHE / DÉMO uniquement) :
       ML-DSA-65 (Dilithium3) en Python pur. Cette implémentation est
@@ -55,12 +56,18 @@ Exemple :
 
 from __future__ import annotations
 
+import ctypes.util
 import datetime
+import functools
 import hashlib
+import importlib.util
+import ipaddress
 import logging
 import os
+import pathlib
 import re
 import struct
+import sys
 from dataclasses import dataclass, field
 from typing import Optional, Tuple
 
@@ -233,24 +240,58 @@ def is_pqc_algorithm(name: str) -> bool:
 # Détection du backend liboqs
 # ═════════════════════════════════════════════════════════════════════════════
 
-_liboqs = None
-PQC_AVAILABLE = False
-PQC_BACKEND = "none"
+@functools.lru_cache(maxsize=1)
+def _oqs():
+    """Module `oqs` de liboqs-python, ou None. Cherché au premier usage, pas à l'import.
 
-try:
-    import oqs  # type: ignore  # liboqs-python
+    Sans la bibliothèque C, `import oqs` la télécharge et la compile, puis arrête le
+    programme (`SystemExit`) en cas d'échec : sa présence est donc vérifiée avant.
+    """
+    try:
+        if importlib.util.find_spec("oqs") is None:
+            reason = "liboqs-python n'est pas installé"
+        elif not _liboqs_library_found():
+            reason = ("bibliothèque C liboqs introuvable (variable OQS_INSTALL_PATH, dossier "
+                      "~/_oqs ou système)")
+        else:
+            import oqs  # type: ignore
 
-    _liboqs = oqs
-    PQC_AVAILABLE = True
-    PQC_BACKEND = "liboqs"
-    logger.info("[PQC] liboqs-python détecté — backend OQS activé.")
-except Exception:  # ImportError, ou erreur de chargement de la lib C
-    PQC_BACKEND = "python_native"
+            logger.info("[PQC] liboqs-python détecté — backend OQS activé.")
+            return oqs
+    except (Exception, SystemExit) as e:
+        reason = f"échec du chargement ({type(e).__name__} : {e})"
     logger.info(
-        "[PQC] liboqs-python indisponible — génération et signature désactivées, sauf "
-        "allow_experimental=True (ML-DSA-65, RECHERCHE UNIQUEMENT). "
-        "Installer : pip install liboqs-python"
-    )
+        "[PQC] liboqs indisponible : %s. Génération et signature désactivées, sauf "
+        "allow_experimental=True (ML-DSA-65, RECHERCHE UNIQUEMENT).", reason)
+    return None
+
+
+def _liboqs_library_found() -> bool:
+    """Essaie de charger la bibliothèque C aux endroits où liboqs-python la cherche."""
+    root = os.environ.get("OQS_INSTALL_PATH") or pathlib.Path.home() / "_oqs"
+    root = pathlib.Path(root).absolute()
+    if sys.platform == "win32":
+        files = (root / "bin" / "oqs.dll", root / "bin" / "liboqs.dll")
+    else:
+        file = "liboqs.dylib" if sys.platform == "darwin" else "liboqs.so"
+        files = (root / "lib" / file, root / "lib64" / file)
+    system = (ctypes.util.find_library("liboqs"), ctypes.util.find_library("oqs"))
+    for path in filter(None, (*system, *files)):
+        try:
+            ctypes.CDLL(str(path))
+            return True
+        except OSError:
+            continue
+    return False
+
+
+def __getattr__(name: str):
+    """`PQC_AVAILABLE` et `PQC_BACKEND`, calculés à la première lecture (PEP 562)."""
+    if name == "PQC_AVAILABLE":
+        return _oqs() is not None
+    if name == "PQC_BACKEND":
+        return "liboqs" if _oqs() is not None else "python_native"
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 # Algorithmes couverts par l'implémentation native (recherche)
 _NATIVE_SUPPORTED = {"ML-DSA-65"}
@@ -259,10 +300,10 @@ _NATIVE_PUBLIC_KEY_SIZE = 6184  # encodage maison du repli, voir _Dilithium3Nati
 
 def _oqs_mechanism_for(canonical: str) -> Optional[str]:
     """Retourne le nom de mécanisme liboqs activé pour `canonical`, ou None."""
-    if _liboqs is None:
+    if _oqs() is None:
         return None
     try:
-        enabled = set(_liboqs.get_enabled_sig_mechanisms())
+        enabled = set(_oqs().get_enabled_sig_mechanisms())
     except Exception:
         enabled = set()
     for candidate in PQC_ALGORITHMS[canonical]["oqs_names"]:
@@ -281,7 +322,7 @@ def list_pqc_algorithms() -> dict:
     """
     usable = [c for c in PQC_ALGORITHMS if _oqs_mechanism_for(c) is not None]
     return {
-        "backend": PQC_BACKEND,
+        "backend": "liboqs" if _oqs() is not None else "python_native",
         "signature": usable,
         "experimental": sorted(_NATIVE_SUPPORTED.difference(usable)),
         "all": list(PQC_ALGORITHMS),
@@ -345,7 +386,7 @@ class PQCSigner:
         """Génère (public_key_bytes, secret_key_bytes) bruts."""
         self._require_secure_backend()
         if self.backend == "liboqs":
-            with _liboqs.Signature(self._mechanism) as signer:
+            with _oqs().Signature(self._mechanism) as signer:
                 pub = signer.generate_keypair()
                 sec = signer.export_secret_key()
                 return pub, sec
@@ -355,7 +396,7 @@ class PQCSigner:
         """Signe `message` avec la clé secrète brute."""
         self._require_secure_backend()
         if self.backend == "liboqs":
-            with _liboqs.Signature(self._mechanism, secret_key) as signer:
+            with _oqs().Signature(self._mechanism, secret_key) as signer:
                 return signer.sign(message)
         return self._native.sign(message, secret_key)
 
@@ -368,7 +409,7 @@ class PQCSigner:
         try:
             _check_public_key(self.algorithm, public_key, allow_experimental=True)
             if self.backend == "liboqs":
-                with _liboqs.Signature(self._mechanism) as verifier:
+                with _oqs().Signature(self._mechanism) as verifier:
                     return bool(verifier.verify(message, signature, public_key))
             return self._native.verify(message, signature, public_key)
         except Exception:

@@ -242,7 +242,6 @@ class CasQueLeConstructeurNeSaitPasProduire(Base):
                     pki=p)
 
     def test_rsa_pss_annonce_par_un_repondeur_a_cle_ec(self):
-        p = self.pki
         self.refuse("pas une clé RSA",
                     en_rsa_pss(self.signee_par_ca(), nouvelle_cle("RSA"), hashes.SHA256()))
 

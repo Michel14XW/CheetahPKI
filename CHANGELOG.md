@@ -19,6 +19,11 @@ L'historique jusqu'à la 0.0.24 est dans le `README.md`.
   liboqs avec `allow_experimental=True`. `PQCSigner.verify` répond `False`.
 
 ### Corrections
+- **`import cheetahpki` ne charge plus liboqs-python**, qui téléchargeait et compilait la
+  bibliothèque C si elle manquait, puis arrêtait le programme en cas d'échec. Il est
+  chargé au premier usage post-quantique, seulement si la bibliothèque C est déjà là.
+  Elle doit donc être installée à part. `PQC_AVAILABLE` et `PQC_BACKEND` s'utilisent
+  comme avant.
 - Une clé du repli Python s'annonce `is_experimental=True`.
 
 ### Ajouts

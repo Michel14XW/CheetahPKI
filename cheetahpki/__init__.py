@@ -64,10 +64,9 @@ from .extensions import (
     merge_extensions,
 )
 from .exceptions import OCSPCheckError  # ré-export explicite (ajout 0.0.16)
+from . import pqc
 from .pqc import (
     PQC_ALGORITHMS,
-    PQC_AVAILABLE,
-    PQC_BACKEND,
     PQCSigner,
     PQCError,
     PQCKeyPairResult,
@@ -83,6 +82,14 @@ from .pqc import (
 
 __version__ = "0.0.25"
 VERSION = __version__.split(".")
+
+
+def __getattr__(name):
+    """Calculés à la première lecture : `import cheetahpki` ne doit pas charger liboqs."""
+    if name in ("PQC_AVAILABLE", "PQC_BACKEND"):
+        return getattr(pqc, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
 
 # ---------------------------------------------------------------------------
 # Constantes publiques — algorithmes et courbes supportés

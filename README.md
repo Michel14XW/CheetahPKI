@@ -677,6 +677,10 @@ normalisation) par le NIST : **ML-DSA** (FIPS 204, ex-Dilithium), **Falcon**
    par ce module : code **non interopérable** avec liboqs/OpenSSL et **non audité**,
    RECHERCHE / DÉMO uniquement. Vérifier et relire une clé ne demandent pas l'option.
 
+Installer la bibliothèque C soi-même : `liboqs-python` sait la télécharger et la compiler,
+mais CheetahPKI ne le laisse pas faire. Elle est cherchée au premier usage
+post-quantique, dans le système et dans `OQS_INSTALL_PATH` (à défaut `~/_oqs`).
+
 L'option existe sur `generateKeyPairPQC`, `createSignedCertPQC`,
 `createSignedCertHybrid` et `PQCSigner`. Une clé publique produite par le repli n'est
 certifiée que sans liboqs et avec cette option ; toute clé post-quantique dont la
