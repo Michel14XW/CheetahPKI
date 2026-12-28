@@ -1,4 +1,5 @@
 """Contenu suivi par git : ni paquet construit, ni clé, ni certificat."""
+import re
 import subprocess
 import unittest
 from pathlib import Path
@@ -26,6 +27,20 @@ class Depot(unittest.TestCase):
                         ".env.local"):
             with self.subTest(fichier=fichier):
                 self.assertEqual(git("check-ignore", "-q", "--no-index", fichier).returncode, 0)
+
+
+class Readme(unittest.TestCase):
+    """Le paquet n'est installé que depuis ce dépôt, sans étiquette inventée."""
+
+    def test_commandes_d_installation(self):
+        texte = (RACINE / "README.md").read_text(encoding="utf-8")
+        commandes = re.findall(r"^pip install (.+)$", texte, re.MULTILINE)
+        self.assertTrue(commandes)
+        for commande in commandes:
+            with self.subTest(commande=commande):
+                if "cheetahpki" in commande.lower():
+                    self.assertIn("git+https://github.com/Michel14XW/cheetahpki.git", commande)
+                    self.assertNotRegex(commande, r"\.git@")
 
 
 if __name__ == "__main__":

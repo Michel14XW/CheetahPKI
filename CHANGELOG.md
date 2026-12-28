@@ -67,7 +67,7 @@ L'historique jusqu'à la 0.0.24 est dans le `README.md`.
   Les anciennes clés restent lisibles. À la lecture, moins de 100 000 ou plus de
   5 000 000 tours : `PrivateKeyLoadError`.
 - La requête OCSP contient un nonce de 32 octets.
-- README : l'installation cite une version, plus la branche `main` seule.
+- README : installation depuis ce dépôt seulement, et comment figer une version.
 
 ### Retraits
 - Du dépôt : `build/`, `dist/`, `cheetahpki.egg-info/`, `cheetahpki-0.0.12/` et
