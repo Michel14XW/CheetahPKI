@@ -7,6 +7,8 @@ erreurs sont levées hors des blocs `except` : celle d'origine n'y reste pas att
 même masquée.
 """
 import errno
+import functools
+import ipaddress
 
 from cryptography import x509
 from cryptography.exceptions import UnsupportedAlgorithm
@@ -37,6 +39,34 @@ def reason(exc: Exception) -> str:
 def system_reason(exc: Exception) -> str:
     """Motif du système, sans le chemin que `str(exc)` ajoute."""
     return getattr(exc, "strerror", None) or type(exc).__name__
+
+
+def hide_received_text(function):
+    """Un champ impossible à encoder lève `ValueError`, sans le texte reçu.
+
+    `UnicodeEncodeError` le garde en entier dans son attribut `object`. `cryptography` la
+    laisse parfois attachée à sa propre erreur.
+    """
+    @functools.wraps(function)
+    def wrapper(*args, **kwargs):
+        try:
+            return function(*args, **kwargs)
+        except UnicodeEncodeError as exc:
+            message = f"Un champ contient un caractère impossible à écrire en {exc.encoding}."
+        except ValueError as exc:
+            if not isinstance(exc.__context__, UnicodeEncodeError):
+                raise
+            message = str(exc)
+        raise ValueError(message)
+    return wrapper
+
+
+def parse_ip(value):
+    try:
+        return ipaddress.ip_address(value)
+    except ValueError:
+        pass
+    raise ValueError("Adresse IP invalide. Attendu : 192.0.2.1 ou 2001:db8::1, sans masque.")
 
 
 def load(loader, data, label: str, error=None):

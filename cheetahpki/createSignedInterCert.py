@@ -15,7 +15,7 @@ from .exceptions import (
     CertificateLoadError,
 )
 from ._keyfiles import certificate_path, default_certificate_name, save_certificate
-from ._load import load_certificate, load_private_key, load_public_key, read_file
+from ._load import hide_received_text, load_certificate, load_private_key, load_public_key, read_file
 from ._name import is_valid_email, build_subject_name, build_san_general_names
 from .extensions import merge_extensions
 
@@ -36,8 +36,8 @@ def _resolve_hash(name):
     key = name.strip().lower()
     if key not in _HASH_ALIASES:
         raise ValueError(
-            f"Algorithme de hash non supporté : {name!r} "
-            f"(acceptés : {', '.join(sorted(_HASH_ALIASES))})"
+            "Algorithme de hash non supporté. "
+            f"Acceptés : {', '.join(sorted(_HASH_ALIASES))}."
         )
     return _HASH_ALIASES[key]()
 
@@ -48,6 +48,7 @@ def _signing_hash(private_key, signature_hash: str = None):
     return _resolve_hash(signature_hash)
 
 
+@hide_received_text
 def createSignedInterCertFromBytes(
     public_key_pem: bytes,
     pseudo: str,

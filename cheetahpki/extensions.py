@@ -172,13 +172,12 @@ def certificate_profile_kwargs(profile: str) -> dict:
 
     :raises KeyError: profil inconnu.
     """
-    try:
-        items = DEFAULT_EXTENSIONS_BY_PROFILE[profile]
-    except KeyError:
+    items = DEFAULT_EXTENSIONS_BY_PROFILE.get(profile)
+    if items is None:
         raise KeyError(
-            f"Profil de certificat inconnu : {profile!r} "
-            f"(disponibles : {', '.join(sorted(DEFAULT_EXTENSIONS_BY_PROFILE))})"
-        ) from None
+            "Profil de certificat inconnu. "
+            f"Disponibles : {', '.join(sorted(DEFAULT_EXTENSIONS_BY_PROFILE))}"
+        )
     key_usage = None
     extended_key_usage = None
     extra = []

@@ -55,7 +55,6 @@ from __future__ import annotations
 
 import datetime
 import hashlib
-import ipaddress
 import logging
 import os
 import re
@@ -64,7 +63,8 @@ from dataclasses import dataclass, field
 from typing import Optional, Tuple
 
 from ._keyfiles import check_password
-from ._load import load_certificate, load_private_key, load_public_key, reason
+from ._load import (hide_received_text, load_certificate, load_private_key, load_public_key,
+                    parse_ip, reason)
 from .exceptions import (
     KeyPairGenerationError,
     PrivateKeyLoadError,
@@ -205,7 +205,7 @@ def resolve_pqc_algorithm(name: str) -> str:
     canon = _ALIAS_INDEX.get(name.strip().lower())
     if canon is None:
         raise UnsupportedAlgorithmError(
-            f"Algorithme PQC inconnu : {name!r}. "
+            "Algorithme PQC inconnu. "
             f"Connus : {', '.join(PQC_ALGORITHMS)}"
         )
     return canon
@@ -825,7 +825,7 @@ def _san_der(email, alt_names, ip_addresses) -> bytes:
     for dns in alt_names or []:
         names.append(_der_ctx(2, dns.encode("ascii"), constructed=False))
     for ip in ip_addresses or []:
-        packed = ipaddress.ip_address(ip).packed
+        packed = parse_ip(ip).packed
         names.append(_der_ctx(7, packed, constructed=False))
     return _der_seq(*names)
 
@@ -1052,6 +1052,7 @@ def _ca_signer_and_algid(ca_private_key_pem, ca_key_password, signature_hash):
     )
 
 
+@hide_received_text
 def createSignedCertHybrid(
     subject_public_key_pem: bytes,
     pseudo: str,
@@ -1179,6 +1180,7 @@ def createSignedCertHybrid(
     return _b64_pem("CERTIFICATE", certificate)
 
 
+@hide_received_text
 def createSignedCertPQC(
     subject_public_key_pem: bytes,
     pseudo: str,

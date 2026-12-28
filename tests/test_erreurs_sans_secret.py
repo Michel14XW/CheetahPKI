@@ -178,6 +178,45 @@ class EnMemoire(Base):
                     self.assertNotIn(secret, tout_dire(erreur.exception))
             self.assertEqual(os.listdir(d), [])
 
+    def test_valeurs_recues_non_citees(self):
+        """Paramètres inversés : la clé arrive à la place d'un algorithme ou d'une ville."""
+        texte = self.privee.decode()
+        emis = dict(SUJET, ca_cert_pem=self.ca, ca_private_key_pem=self.privee)
+        cle = serialization.load_pem_private_key(self.privee, None)
+        demande = dict(country="TG", state="", city="Kara", org="ACME", common_name="a")
+
+        def csr(**options):
+            return pki.generateCsr(cle, **{**demande, **options})
+
+        attendues = (ValueError, KeyError, pki.UnsupportedAlgorithmError)
+        cas = {
+            "algorithme": lambda v: pki.generateKeyPairBytes(algorithm=v),
+            "courbe": lambda v: pki.generateKeyPairBytes(algorithm="EC", curve=v),
+            "algorithme PQC": lambda v: pki.generateKeyPairPQC(algorithm=v),
+            "profil": pki.certificate_profile_kwargs,
+            "CSR, IP": lambda v: csr(ip_addresses=[v]),
+            "CSR, nom DNS": lambda v: csr(alt_names=[v]),
+            "racine, hash": lambda v: pki.createSelfSignedRootCertFromBytes(
+                private_key_pem=self.privee, signature_hash=v, **RACINE),
+        }
+        for nom, fonction in (("cert", pki.createSignedCertFromBytes),
+                              ("inter", pki.createSignedInterCertFromBytes),
+                              ("hybride", pki.createSignedCertHybrid)):
+            for champ in ("signature_hash", "ip_addresses", "alt_names", "ocsp_url", "city"):
+                cas[f"{nom}, {champ}"] = lambda v, f=fonction, c=champ: f(
+                    self.publique, **{**emis, c: [v] if c in ("ip_addresses", "alt_names") else v})
+        for nom, fonction in cas.items():
+            for forme, valeur in (("clé", texte), ("caractère invalide", texte[60:90] + "\udcff")):
+                with self.subTest(parametre=nom, forme=forme):
+                    try:
+                        fonction(valeur)
+                    except Exception as erreur:
+                        self.assertIsInstance(erreur, attendues)
+                        dit = tout_dire(erreur)
+                    else:
+                        continue  # valeur acceptée
+                    self.assertNotIn(texte[62:78], dit)
+
     def test_les_motifs_restent_utiles(self):
         chiffree = pki.generateKeyPairBytes(algorithm="EC", private_key_password="mdp")[0]
         for cle, mot_de_passe, motif in (

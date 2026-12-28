@@ -179,7 +179,7 @@ def generateKeyPair(uid: str, key_size: int = 4096, key_directory: str = "tmp/ke
         elif algorithm == "EC":
             if curve not in _EC_CURVES:
                 raise UnsupportedAlgorithmError(
-                    f"Courbe EC non supportée : '{curve}'. Valeurs acceptées : {list(_EC_CURVES.keys())}"
+                    f"Courbe EC non supportée. Valeurs acceptées : {', '.join(_EC_CURVES)}"
                 )
             private_key = ec.generate_private_key(
                 curve=_EC_CURVES[curve],
@@ -190,7 +190,7 @@ def generateKeyPair(uid: str, key_size: int = 4096, key_directory: str = "tmp/ke
             private_key = Ed448PrivateKey.generate()
         else:
             raise UnsupportedAlgorithmError(
-                f"Algorithme non supporté : '{algorithm}'. Valeurs acceptées : RSA, EC, Ed25519, Ed448"
+                "Algorithme non supporté. Valeurs acceptées : RSA, EC, Ed25519, Ed448"
             )
     except UnsupportedAlgorithmError:
         raise
@@ -291,7 +291,7 @@ def generateKeyPairBytesEx(
         elif algorithm == "EC":
             if curve not in _EC_CURVES:
                 raise UnsupportedAlgorithmError(
-                    f"Courbe EC non supportée : '{curve}'. Valeurs acceptées : {list(_EC_CURVES.keys())}"
+                    f"Courbe EC non supportée. Valeurs acceptées : {', '.join(_EC_CURVES)}"
                 )
             private_key = ec.generate_private_key(
                 curve=_EC_CURVES[curve],
@@ -302,7 +302,7 @@ def generateKeyPairBytesEx(
             private_key = Ed448PrivateKey.generate()
         else:
             raise UnsupportedAlgorithmError(
-                f"Algorithme non supporté : '{algorithm}'. Valeurs acceptées : RSA, EC, Ed25519, Ed448"
+                "Algorithme non supporté. Valeurs acceptées : RSA, EC, Ed25519, Ed448"
             )
     except UnsupportedAlgorithmError:
         raise

@@ -12,7 +12,7 @@ from .exceptions import (
     PrivateKeyLoadError,
 )
 from ._keyfiles import certificate_path, save_certificate
-from ._load import load_private_key, read_file
+from ._load import hide_received_text, load_private_key, read_file
 from ._name import is_valid_email, build_subject_name
 
 
@@ -32,8 +32,8 @@ def _resolve_hash(name):
     key = name.strip().lower()
     if key not in _HASH_ALIASES:
         raise ValueError(
-            f"Algorithme de hash non supporté : {name!r} "
-            f"(acceptés : {', '.join(sorted(_HASH_ALIASES))})"
+            "Algorithme de hash non supporté. "
+            f"Acceptés : {', '.join(sorted(_HASH_ALIASES))}."
         )
     return _HASH_ALIASES[key]()
 
@@ -59,6 +59,7 @@ def _validate_root_inputs(pseudo, company, email, valid_days):
         raise ValueError("La durée de validité doit être positive.")
 
 
+@hide_received_text
 def createSelfSignedRootCertFromBytes(
     pseudo: str,
     company: str,
