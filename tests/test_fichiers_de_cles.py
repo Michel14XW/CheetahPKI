@@ -1,6 +1,7 @@
 """generateKeyPair : droits du fichier, uid, avertissement, affichage des résultats."""
 import errno
 import os
+import shutil
 import stat
 import subprocess
 import sys
@@ -230,6 +231,7 @@ class FichiersDeCles(unittest.TestCase):
         with ThreadPoolExecutor(3) as lanceur:
             essais = list(lanceur.map(lancer, [(e, r) for r in (False, True) for e in range(14)]))
         self.assertIn(0, [code for _, _, code in essais])
+        conseils = set()
         for (etape, remplacer), dossier, code in essais:
             with self.subTest(etape=etape, remplacer=remplacer):
                 self.assertIn(code, (0, 9))
@@ -241,6 +243,69 @@ class FichiersDeCles(unittest.TestCase):
                 if "alice_private_key.pem" in presents:
                     serialization.load_pem_private_key(
                         Path(dossier, "alice_private_key.pem").read_bytes(), MDP.encode())
+                # L'appel suivant, sans overwrite : il réussit, ou dit quoi faire.
+                self.dossier = dossier
+                avant = self.contenu()
+                if not presents:
+                    self.generer()
+                    self.verifier_paire()
+                    continue
+                with self.assertRaisesRegex(cheetahpki.KeySaveError, "existe déjà") as refus:
+                    self.generer()
+                self.assertEqual(self.contenu(), avant)
+                if presents == {"alice_public_key.pem"}:
+                    self.assertIn("sans sa clé privée", str(refus.exception))
+                    conseils.add("seule")
+                else:
+                    try:
+                        self.verifier_paire()
+                    except AssertionError:
+                        self.assertIn("ne vont pas ensemble", str(refus.exception))
+                        conseils.add("dépareillée")
+                    else:
+                        self.assertNotIn("ne vont pas ensemble", str(refus.exception))
+        self.assertEqual(conseils, {"seule", "dépareillée"})  # les deux instants ont été joués
+
+    def test_paire_incomplete_ou_depareillee_expliquee(self):
+        privee, publique = (Path(p) for p in self.generer())
+        ancienne = privee.read_bytes()
+        _, autre = self.generer("bob")
+        for nom, options, preparer, conseil in (
+            ("intacte", {}, lambda: None, None),
+            ("dépareillée", {}, lambda: publique.write_bytes(Path(autre).read_bytes()),
+             "ne vont pas ensemble.*openssl pkey -pubout"),
+            ("mot de passe inconnu", {"private_key_password": "autre"}, lambda: None, None),
+            ("reste d'une écriture", {"private_key_password": "autre"},
+             lambda: Path(self.dossier, "cheetahpki-0.tmp").touch(), "cheetahpki-.*interrompue"),
+            ("sans clé publique", {}, publique.unlink, "sans sa clé publique"),
+        ):
+            with self.subTest(paire=nom):
+                preparer()
+                with self.assertRaisesRegex(cheetahpki.KeySaveError, "overwrite=True") as refus:
+                    self.generer(**options)
+                if conseil:
+                    self.assertRegex(str(refus.exception), conseil)
+                else:
+                    self.assertTrue(str(refus.exception).endswith("overwrite=True."))
+                self.assertEqual(privee.read_bytes(), ancienne)
+
+    @unittest.skipUnless(shutil.which("openssl"), "openssl absent")
+    def test_commande_du_readme_pour_recalculer_la_cle_publique(self):
+        for algorithme in ("RSA", "EC", "Ed25519", "Ed448"):
+            for mdp in (None, MDP):
+                with self.subTest(algorithme=algorithme, mot_de_passe=bool(mdp)), \
+                        warnings.catch_warnings():
+                    warnings.simplefilter("ignore")
+                    privee, publique = generateKeyPair(
+                        "carole", key_size=2048, key_directory=self.dossier, algorithm=algorithme,
+                        private_key_password=mdp, overwrite=True)
+                    attendue = Path(publique).read_bytes()
+                    os.unlink(publique)
+                    subprocess.run(["openssl", "pkey", "-in", privee, "-pubout", "-out", publique,
+                                    "-passin", f"pass:{mdp or 'inutile'}"], check=True)
+                    self.assertEqual(serialization.load_pem_public_key(
+                        Path(publique).read_bytes()),
+                        serialization.load_pem_public_key(attendue))
 
     def test_cle_publique_impossible_a_remplacer(self):
         """Cas réel, sans simulation : l'ancienne clé privée n'est pas perdue."""

@@ -6,8 +6,8 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa, ec
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.asymmetric.ed448 import Ed448PrivateKey
-from ._keyfiles import (check_password, check_uid, make_private_directory, refuse_existing,
-                        write_pair)
+from ._keyfiles import (check_password, check_uid, has_leftovers, make_private_directory,
+                        refuse_existing, write_pair)
 from ._load import system_reason
 from ._pkcs8 import encrypt_pkcs8_pem
 from .exceptions import (KeySaveError,
@@ -73,6 +73,47 @@ def _private_key_pem(private_key, password) -> bytes:
     )
 
 
+def _refuse_existing_pair(private_path: str, public_path: str, password) -> None:
+    """Refuse d'écrire sur une paire existante. Dit quoi faire si elle est incomplète ou
+    dépareillée, par exemple après un arrêt brutal. Ne change aucun fichier."""
+    private, public = os.path.lexists(private_path), os.path.lexists(public_path)
+    if not (private or public):
+        return
+    folder = os.path.dirname(private_path) or "."
+    advice = ""
+    if not private:
+        advice = (" La clé publique est là sans sa clé privée : génération interrompue, ou clé "
+                  "privée rangée ailleurs. Vérifier avant de la remplacer.")
+    elif not public:
+        advice = (" La clé privée est là sans sa clé publique. Ne pas la remplacer si elle "
+                  "sert : recalculer la clé publique (openssl pkey -pubout, voir le README).")
+    elif _is_mismatched(private_path, public_path, password):
+        advice = (" Les deux clés ne vont pas ensemble, sans doute après une génération "
+                  "interrompue. Ne pas remplacer la clé privée si elle sert : recalculer la "
+                  "clé publique (openssl pkey -pubout, voir le README).")
+    elif has_leftovers(folder):
+        advice = (" Des fichiers cheetahpki-*.tmp sont dans le dossier : une génération a été "
+                  "interrompue, ou est en cours. Vérifier que les deux clés vont ensemble "
+                  "(voir le README).")
+    refuse_existing(private_path, "Clé privée", KeySaveError, advice)
+    refuse_existing(public_path, "Clé publique", KeySaveError, advice)
+
+
+def _is_mismatched(private_path: str, public_path: str, password) -> bool:
+    """`True` si la clé publique n'est sûrement pas celle de la clé privée.
+
+    `False` si ce n'est pas vérifiable : autre mot de passe, fichier illisible.
+    """
+    try:
+        with open(private_path, "rb") as f:
+            private_key = serialization.load_pem_private_key(
+                f.read(), password.encode() if password else None)
+        with open(public_path, "rb") as f:
+            return private_key.public_key() != serialization.load_pem_public_key(f.read())
+    except Exception:
+        return False
+
+
 def generateKeyPair(uid: str, key_size: int = 4096, key_directory: str = "tmp/keys",
                     private_key_password: str = None,
                     algorithm: str = "RSA", curve: str = "P-256",
@@ -127,8 +168,7 @@ def generateKeyPair(uid: str, key_size: int = 4096, key_directory: str = "tmp/ke
     private_key_filename = os.path.join(key_directory, f"{uid}_private_key.pem")
     public_key_filename = os.path.join(key_directory, f"{uid}_public_key.pem")
     if not overwrite:
-        refuse_existing(private_key_filename, "Clé privée", KeySaveError)
-        refuse_existing(public_key_filename, "Clé publique", KeySaveError)
+        _refuse_existing_pair(private_key_filename, public_key_filename, private_key_password)
 
     try:
         if algorithm == "RSA":

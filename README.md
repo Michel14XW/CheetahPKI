@@ -247,6 +247,24 @@ priv, pub = generateKeyPair(uid="frank", algorithm="Ed448")
 n'est écrit, sauf avec `overwrite=True`. Sous Windows, « Alice » et « alice »
 désignent le même fichier.
 
+**Après un arrêt brutal** (`kill`, coupure de courant), la clé privée n'est jamais
+perdue, mais la clé publique peut être seule, ou ne plus correspondre à la clé privée.
+L'appel suivant refuse d'écrire et le dit ; avec un autre mot de passe, il ne peut pas
+comparer les deux clés. Ne pas utiliser `overwrite=True` si la clé privée sert :
+recalculer la clé publique.
+
+```bash
+openssl pkey -in alice_private_key.pem -pubout -out alice_public_key.pem
+```
+
+Supprimer ensuite les fichiers `cheetahpki-*.tmp` du dossier : ils peuvent contenir une
+clé privée, aussi protégée que l'originale.
+
+**Appels simultanés :** le dossier est verrouillé pendant l'écriture. Certains partages
+réseau ne connaissent pas ce verrou. Garder le dossier en mode 700 : un autre compte
+qui peut le lire peut bloquer l'écriture (erreur au bout de 10 secondes, rien n'est
+perdu).
+
 **Droits des fichiers :** la clé privée n'est lisible que par le compte qui l'a
 créée, dès la création du fichier : mode 600, ou liste d'accès fermée sous Windows
 (propriétaire, système, administrateurs). Le dossier est en mode 700 s'il est créé

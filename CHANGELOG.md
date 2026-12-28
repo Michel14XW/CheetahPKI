@@ -68,8 +68,12 @@ installer la bibliothèque C avant `liboqs-python`.
   toucher aux anciens. Si l'écriture échoue (disque plein, fichier tenu ouvert par un
   autre programme), l'ancienne paire reste en place. Deux générations simultanées dans le
   même dossier passent l'une après l'autre ; elles pouvaient laisser la clé privée de
-  l'une avec la clé publique de l'autre. Après un arrêt brutal (`kill`, coupure), il peut
-  rester des fichiers `cheetahpki-*.tmp`, aussi protégés que les clés : les supprimer.
+  l'une avec la clé publique de l'autre.
+- **Arrêt brutal** (`kill`, coupure) pendant `generateKeyPair` : la clé privée n'est
+  jamais perdue, mais la clé publique peut être seule, ou être la nouvelle alors que la
+  clé privée est l'ancienne. L'appel suivant, sans `overwrite`, refuse et dit quoi faire ;
+  le README donne la commande pour recalculer la clé publique. Il peut rester des
+  fichiers `cheetahpki-*.tmp`, aussi protégés que les clés : les supprimer.
 - Windows : pendant l'écriture d'une paire, un fichier `cheetahpki.lock` sert de verrou
   dans le dossier, puis s'efface. Ne pas donner ce nom à un autre fichier.
 - Le fichier de clé publique, les certificats et les CRL ne suivent plus un lien

@@ -132,10 +132,19 @@ def save_certificate(path: str, pem: bytes, overwrite: bool) -> None:
     raise failure
 
 
-def refuse_existing(path: str, label: str, error) -> None:
+def refuse_existing(path: str, label: str, error, advice: str = "") -> None:
     if os.path.lexists(path):
         raise error(f"{label} : le fichier existe déjà. Rien n'a été écrit. "
-                    "Pour le remplacer : overwrite=True.")
+                    f"Pour le remplacer : overwrite=True.{advice}")
+
+
+def has_leftovers(folder: str) -> bool:
+    """`True` s'il reste des fichiers temporaires d'une écriture interrompue ou en cours."""
+    try:
+        return any(name.startswith("cheetahpki-") and name.endswith(".tmp")
+                   for name in os.listdir(folder))
+    except OSError:
+        return False
 
 
 def make_private_directory(path: str) -> None:
