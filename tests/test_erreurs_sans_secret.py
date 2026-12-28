@@ -73,7 +73,9 @@ class Base(unittest.TestCase):
     def setUpClass(cls):
         cls.privee, cls.publique = pki.generateKeyPairBytes(algorithm="EC")
         cls.ca = pki.createSelfSignedRootCertFromBytes(private_key_pem=cls.privee, **RACINE)
-        cls.privee_pqc = pqc._b64_pem("PRIVATE KEY", pqc._pkcs8_der("ML-DSA-65", os.urandom(200)))
+        cls.privee_pqc = pqc._b64_pem("PRIVATE KEY", pqc._der_seq(
+            pqc._der_int(0), pqc._algid(pqc.PQC_ALGORITHMS["ML-DSA-65"]["oid"]),
+            pqc._der_octet(pqc._der_octet(os.urandom(200)))))
 
     def verifier(self, fonction, argument, cle):
         """Ni l'erreur ni celles qui y sont attachées ne contiennent un morceau de la clé."""
