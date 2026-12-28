@@ -1,7 +1,4 @@
 from cryptography import x509
-from cryptography.hazmat.primitives import serialization
-from cryptography.x509.oid import NameOID
-import ipaddress
 
 from ._load import load, read_file
 
@@ -53,12 +50,3 @@ def parseCsr(csr_file_path: str) -> dict:
     }
 
     return csr_data
-
-
-"""
-# Exemple d'utilisation
-if __name__ == "__main__":
-    csr_path = "tmp/csr.pem"  # Chemin vers ton fichier CSR
-    csr_info = parseCsr(csr_path)
-    print("Informations extraites du CSR :", csr_info)
-"""

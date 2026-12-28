@@ -37,10 +37,10 @@ def generateCsr(
         country (str): Code pays à 2 lettres (ex. "TG").
         state (str): État ou région (ex. "Maritime").
         city (str): Ville de l'organisation (ex. "Lomé").
-        org (str): Nom de l'organisation (ex. "UCAO").
-        common_name (str): FQDN (Fully Qualified Domain Name) ou nom principal (ex. "www.ucao.local").
-        alt_names (list[str], optional): Noms DNS alternatifs (ex. ["ucao.com", "www.ucao.org"]).
-        ip_addresses (list[str], optional): Adresses IP alternatives pour le certificat (ex. ["192.168.1.1"]).
+        org (str): Nom de l'organisation (ex. "ACME").
+        common_name (str): FQDN (Fully Qualified Domain Name) ou nom principal (ex. "www.exemple.test").
+        alt_names (list[str], optional): Noms DNS alternatifs (ex. ["exemple.test", "www.exemple.test"]).
+        ip_addresses (list[str], optional): Adresses IP alternatives pour le certificat (ex. ["192.0.2.1"]).
         critical_extensions (bool, optional): Définit si les extensions doivent être critiques.
 
     Returns:
@@ -93,35 +93,3 @@ def generateCsr(
 
     # Retourner la CSR en bytes au format PEM
     return csr.public_bytes(encoding=serialization.Encoding.PEM)
-
-
-"""
-
-if __name__ == "__main__":
-    from cryptography.hazmat.primitives.asymmetric import rsa
-    import ipaddress
-
-    # Générer une clé privée pour l'exemple
-    private_key = rsa.generate_private_key(
-        public_exponent=65537,
-        key_size=4096,
-    )
-
-    # Spécifier les informations pour le CSR
-    country = "TG"
-    state = "Maritime"
-    city = "Lomé"
-    org = "UCAO-IT"
-    common_name = "www.ucao.local"
-    alt_names = ["ucao.com", "lab.ucao.local"]
-    ip_addresses = ["192.168.1.1", "192.168.2.1"]
-
-    # Générer le CSR
-    csr = generate_csr(private_key, country, state, city, org, common_name, alt_names, ip_addresses)
-
-    # Sauvegarder le CSR dans un fichier
-    with open("csr.pem", "wb") as csr_file:
-        csr_file.write(csr)
-
-    print("CSR généré et enregistré dans csr.pem")
-"""

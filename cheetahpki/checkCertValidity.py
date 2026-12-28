@@ -46,18 +46,3 @@ def checkCertValidity(cert_file:str):
     except Exception as e:
         # Capture toutes autres erreurs inattendues
         raise Exception(f"Une erreur inattendue est survenue : {e}")
-
-
-"""
-# Exemple d'utilisation
-try:
-    time_left = checkCertValidity("H:/Other computers/HP Victus 16/Cours/M2/Memoire/Dev_vXtend_PKI/Modules_cybersecu/certificate/test1_certificate.pem")
-    print(f"Jours avant expiration : {time_left}" if time_left is not None else "Le certificat est expiré.")
-except Exception as e:
-    print(e)
-
-
-time_left = checkCertValidity("certificate/test1_certificate.pem")
-print(time_left)
-
-"""

@@ -230,10 +230,3 @@ def getCertificateInfo(cert_pem_path: str) -> dict:
         "is_ca": basic_constraints.get("ca", False),
         "key_usage": _extract_key_usage(cert),
     }
-
-
-"""
-# Exemple d'utilisation
-info = getCertificateInfo("tmp/certs/alice_cert.pem")
-print(info["common_name"], info["fingerprint_sha256"])
-"""

@@ -346,26 +346,3 @@ def generateKeyPairBytesEx(
         is_password_protected=is_password_protected,
         fingerprint_sha256=fingerprint_sha256,
     )
-
-
-"""
-# Exemples d'utilisation :
-
-# RSA 4096 (comportement par défaut — rétrocompatible)
-priv, pub = generateKeyPair("alice")
-
-# ECDSA P-256
-priv, pub = generateKeyPair("bob", algorithm="EC", curve="P-256")
-
-# ECDSA P-384
-priv, pub = generateKeyPair("carol", algorithm="EC", curve="P-384")
-
-# ECDSA P-521
-priv, pub = generateKeyPair("dave", algorithm="EC", curve="P-521")
-
-# Ed25519
-priv, pub = generateKeyPair("eve", algorithm="Ed25519")
-
-# Ed448
-priv, pub = generateKeyPair("frank", algorithm="Ed448")
-"""

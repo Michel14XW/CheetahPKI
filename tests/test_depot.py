@@ -92,6 +92,16 @@ class Readme(unittest.TestCase):
         self.assertEqual(cheetahpki.load_pqc_private_key_pem(noms["standard"], "motdepasse"),
                          ("ML-DSA-65", noms["graine"]))
 
+    def test_aucun_chemin_personnel(self):
+        """Un exemple citait le dossier et le PC de l'auteur, dans le code livré."""
+        chemin = re.compile(r"(?<![A-Za-z])[A-Za-z]:[\\/](?![\\/])\w|/(?:home|Users)/\w")
+        fichiers = [RACINE / f for f in ("README.md", "CHANGELOG.md", "setup.py")]
+        fichiers += (RACINE / "tests").glob("*.py")
+        fichiers += Path(cheetahpki.__file__).parent.glob("*.py")
+        for fichier in fichiers:
+            with self.subTest(fichier=fichier.name):
+                self.assertIsNone(chemin.search(fichier.read_text(encoding="utf-8")))
+
     def test_commandes_d_installation(self):
         commandes = re.findall(r"^pip install (.+)$", lire("README.md"), re.MULTILINE)
         self.assertTrue(commandes)
