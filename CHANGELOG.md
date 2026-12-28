@@ -22,6 +22,9 @@ Ferme les quatre défauts post-quantiques annoncés dans la 0.0.25. Guide : « P
   `createSignedCertPQC` lèvent `PublicKeyLoadError` si elle n'est pas celle de la norme.
   Une CA classique certifiait 14 octets quelconques comme une clé ML-DSA-65.
   `PQCSigner.verify` répond `False`.
+- **Clés post-quantiques mal formées** : un surplus, un paramètre ou un nombre de bits en
+  trop est refusé (`PublicKeyLoadError`, `PrivateKeyLoadError`), comme une clé ML-DSA dont
+  la graine et la forme développée ne sont pas la même clé.
 - `createSignedCertPQC` lève `ValueError` si la clé de la CA n'est pas du type annoncé
   par `ca_algorithm`. Avant, le certificat produit était faux.
 - **Clés post-quantiques avec mot de passe** : nouveau format, illisible par la 0.0.25 et

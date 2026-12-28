@@ -556,7 +556,7 @@ def _algid(oid: str, params: Optional[bytes] = None) -> bytes:
 # ── Minimal DER reader (pour relire un SubjectPublicKeyInfo) ──────────────────
 
 def _read_tlv(data: bytes, offset: int = 0):
-    """Lit un TLV. Retourne (tag, contenu_bytes, offset_après)."""
+    """Lit un TLV. Retourne (tag, contenu_bytes, offset_après). Tronqué : `ValueError`."""
     tag = data[offset]
     offset += 1
     first = data[offset]
@@ -568,7 +568,17 @@ def _read_tlv(data: bytes, offset: int = 0):
         length = int.from_bytes(data[offset:offset + nbytes], "big")
         offset += nbytes
     content = data[offset:offset + length]
+    if first == 0x80 or len(content) != length:
+        raise ValueError("DER tronqué ou de longueur indéfinie")
     return tag, content, offset + length
+
+
+def _read_only(data: bytes, *tags: int):
+    """Lit le seul TLV de `data` : (tag, contenu). Autre type ou surplus : `ValueError`."""
+    tag, content, after = _read_tlv(data)
+    if tag not in tags or after != len(data):
+        raise ValueError("DER inattendu")
+    return tag, content
 
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -702,6 +712,9 @@ def load_pqc_public_key_pem(pem: bytes) -> Tuple[str, bytes]:
         raw_pub = bitstr[1:]                     # retirer l'octet "unused bits"
         oid = _decode_oid(oid_bytes)
         algorithm = _algorithm_for_oid(oid)
+        # Un surplus, un paramètre ou un nombre de bits en trop : l'encodage serait différent.
+        if _spki_der(algorithm, raw_pub) != der:
+            raise ValueError("encodage inattendu")
         return algorithm, raw_pub
     except Exception:
         # Motif fixe : ce peut être une clé privée mal étiquetée, l'« OID » lu en fait partie.
@@ -740,19 +753,28 @@ def load_pqc_private_key_pem(pem: bytes, password: Optional[str] = None) -> Tupl
                 raise PrivateKeyLoadError("Mot de passe requis pour cette clé chiffrée.")
             return _decrypt_secret_der(der, password)
         # PKCS#8 clair
-        _, body, _ = _read_tlv(der)              # contenu du SEQUENCE racine
+        _, body = _read_only(der, 0x30)          # contenu du SEQUENCE racine
         _, _version, after = _read_tlv(body)     # version INTEGER
         _, algid, after = _read_tlv(body, after)  # AlgorithmIdentifier
-        _, oid_bytes, _ = _read_tlv(algid)
-        _, priv_octet, _ = _read_tlv(body, after)  # OCTET STRING privateKey
+        _, oid_bytes = _read_only(algid, 0x06)   # aucun paramètre
+        _, priv_octet, after = _read_tlv(body, after)  # OCTET STRING privateKey
+        while after < len(body):  # attributs [0] et clé publique [1], facultatifs
+            tag, _, after = _read_tlv(body, after)
+            if tag not in (0xA0, 0x81):
+                raise ValueError("DER inattendu")
         algorithm = _algorithm_for_oid(_decode_oid(oid_bytes))
         meta = PQC_ALGORITHMS[algorithm]
         # Clé SLH-DSA : deux fois la clé publique. Jusqu'en 0.0.25, dans un OCTET STRING.
         if meta["family"] == "SLH-DSA" and len(priv_octet) == 2 * meta["public_key_size"]:
             return algorithm, priv_octet
-        tag, raw_sec, _ = _read_tlv(priv_octet)   # OCTET STRING, ou graine ML-DSA [0]
-        if algorithm in _MLDSA and tag == 0x30:   # graine puis forme développée (OpenSSL)
-            _, raw_sec, _ = _read_tlv(raw_sec)
+        if algorithm not in _MLDSA:
+            return algorithm, _read_only(priv_octet, 0x04)[1]
+        tag, raw_sec = _read_only(priv_octet, 0x80, 0x04, 0x30)
+        if tag == 0x30:  # graine puis forme développée (OpenSSL)
+            _, seed, after = _read_tlv(raw_sec)
+            _, expanded = _read_only(raw_sec[after:], 0x04)
+            _check_seed_matches(algorithm, seed, expanded)
+            return algorithm, seed
         return algorithm, raw_sec
     except PrivateKeyLoadError:
         raise
@@ -763,6 +785,20 @@ def load_pqc_private_key_pem(pem: bytes, password: Optional[str] = None) -> Tupl
         failure = PrivateKeyLoadError(
             "Clé privée PQC illisible : structure ou algorithme inattendu.")
     raise failure
+
+
+def _check_seed_matches(algorithm: str, seed: bytes, expanded: bytes) -> None:
+    """Refuse une graine et une forme développée qui ne sont pas la même clé (RFC 9881).
+
+    La forme développée contient le début de la clé publique et son empreinte (FIPS 204,
+    `skEncode`) : les comparer à la clé publique que `cryptography` tire de la graine.
+    """
+    public = _MLDSA[algorithm][0].from_seed_bytes(seed).public_key().public_bytes_raw()
+    if (len(expanded) != _MLDSA_EXPANDED_SIZES[algorithm] or expanded[:32] != public[:32]
+            or expanded[64:128] != hashlib.shake_256(public).digest(64)):
+        raise PrivateKeyLoadError(
+            f"Clé privée {algorithm} refusée : sa graine et sa forme développée ne vont pas "
+            "ensemble.")
 
 
 def _mldsa_secret(key) -> Optional[Tuple[str, bytes]]:
