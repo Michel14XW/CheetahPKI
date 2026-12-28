@@ -11,6 +11,7 @@ from cryptography.hazmat.primitives import serialization
 import cheetahpki as pki
 from cheetahpki import PQC_ALGORITHMS, PQC_BACKEND, PQCSigner
 from cheetahpki import pqc as module_pqc
+from cheetahpki.exceptions import CertificateSigningError
 from temporaire import TemporaryDirectory
 
 SUJET = dict(pseudo="alice", company="ACME", department="", city="", region="",
@@ -136,6 +137,21 @@ class VraieLiboqs(unittest.TestCase):
                 self.assertTrue(PQCSigner(nom).verify(
                     b"m", PQCSigner(nom).sign(b"m", secrete),
                     pki.load_pqc_public_key_pem(publique)[1]))
+
+    def test_cle_de_la_ca_differente_de_son_certificat(self):
+        for nom in ("Falcon-512", "SLH-DSA-SHA2-128f"):
+            (cle, ca), (autre, _) = ca_auto_signee(nom), ca_auto_signee(nom)
+            appels = {
+                "hybride": lambda privee: pki.createSignedCertHybrid(
+                    cle.public_key_pem, **SUJET, ca_private_key_pem=privee, ca_cert_pem=ca),
+                "PQC": lambda privee: pki.createSignedCertPQC(
+                    cle.public_key_pem, **SUJET, ca_private_key_pem=privee, ca_subject=NOM_CA,
+                    ca_algorithm=nom, ca_public_key_pem=cle.public_key_pem)}
+            for fonction, appel in appels.items():
+                with self.subTest(algorithme=nom, fonction=fonction):
+                    self.assertTrue(appel(cle.private_key_pem))
+                    with self.assertRaisesRegex(CertificateSigningError, "ne correspond pas"):
+                        appel(autre.private_key_pem)
 
     def test_cle_privee_tronquee(self):
         for nom in ("Falcon-512", "SLH-DSA-SHA2-128f"):

@@ -35,6 +35,12 @@ Ferme les quatre défauts post-quantiques annoncés dans la 0.0.25. Guide : « P
 - `PQC_ALGORITHMS[...]["oqs_names"]` ne contient plus les noms Dilithium et SPHINCS+,
   incompatibles avec les normes. Les alias comme `"Dilithium3"` sont toujours acceptés.
 
+- **La clé de la CA doit être celle de son certificat.** `createSignedCert`,
+  `createSignedInterCert`, leurs variantes en mémoire, `createSignedCertHybrid`,
+  `generateCRL` et `revokeCert` lèvent sinon `CertificateSigningError`, sans rien écrire.
+  `createSignedCertPQC` fait de même si `ca_public_key_pem` est donné. Avant, le certificat
+  ou la CRL sortait sans erreur, mais personne ne pouvait le vérifier.
+
 ### Corrections
 - **`getCertificateInfo` plantait sur tout certificat qui a un nom DNS**
   (`AttributeError`). **La 0.0.25 et les versions d'avant ont ce défaut** : passer à la

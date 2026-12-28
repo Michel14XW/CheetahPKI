@@ -1,5 +1,4 @@
 """Clés post-quantiques mal formées : refusées, avec le type d'erreur annoncé."""
-import base64
 import hashlib
 import unittest
 

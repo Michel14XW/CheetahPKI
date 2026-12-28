@@ -234,7 +234,8 @@ class MlDsaParCryptography(unittest.TestCase):
             serialization.BestAvailableEncryption(MDP.encode()))
         self.assertEqual(pki.load_pqc_private_key_pem(standard, MDP),
                          ("ML-DSA-65", cle.raw_secret_key))
-        ca = ca_pqc()[1]
+        ca = pki.createSelfSignedRootCertFromBytes(
+            private_key_pem=standard, key_password=MDP, **RACINE)
         cert = pki.createSignedCertHybrid(cle.public_key_pem, **SUJET, ca_cert_pem=ca,
                                           ca_private_key_pem=standard, ca_key_password=MDP)
         cert = x509.load_pem_x509_certificate(cert)

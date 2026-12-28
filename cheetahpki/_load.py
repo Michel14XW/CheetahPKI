@@ -15,7 +15,7 @@ from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed448, ed25519, mldsa
 
-from .exceptions import PrivateKeyLoadError
+from .exceptions import CertificateSigningError, PrivateKeyLoadError
 
 # Clés qui signent sans hachage choisi à part : `sign(cle, None)`.
 NO_HASH_KEYS = (ed25519.Ed25519PrivateKey, ed448.Ed448PrivateKey, mldsa.MLDSA44PrivateKey,
@@ -110,6 +110,20 @@ def load_public_key(pem: bytes, label: str, error=None):
 
 def load_certificate(pem: bytes, label: str, error=None):
     return load(x509.load_pem_x509_certificate, pem, label, error)
+
+
+CA_KEY_MISMATCH = ("La clé privée de la CA ne correspond pas à son certificat ou à sa clé "
+                   "publique. Vérifier que les deux vont ensemble.")
+
+
+def check_ca_key(ca_cert, ca_private_key) -> None:
+    """Refuse de signer si la clé n'est pas celle du certificat de la CA."""
+    try:
+        same = ca_cert.public_key() == ca_private_key.public_key()
+    except (UnsupportedAlgorithm, ValueError):  # clé d'un type que `cryptography` ne lit pas
+        same = False
+    if not same:
+        raise CertificateSigningError(CA_KEY_MISMATCH)
 
 
 def read_file(path, label: str, error=None) -> bytes:

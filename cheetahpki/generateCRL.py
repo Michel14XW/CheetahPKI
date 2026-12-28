@@ -45,7 +45,7 @@ from .exceptions import (
 )
 
 from ._keyfiles import write_file
-from ._load import NO_HASH_KEYS, load_certificate, load_private_key, read_file, system_reason
+from ._load import NO_HASH_KEYS, check_ca_key, load_certificate, load_private_key, read_file, system_reason
 
 # Mapping str → x509.ReasonFlags (RFC 5280 §5.3.1)
 _REASON_MAP = {
@@ -136,6 +136,7 @@ def generateCRL(
     ca_private_key = load_private_key(
         read_file(ca_private_key_path, "Clé privée de la CA", PrivateKeyFileNotFoundError),
         ca_key_password, "Clé privée de la CA", PrivateKeyLoadError)
+    check_ca_key(ca_cert, ca_private_key)
 
     # 3. Construire la CRL
     now = datetime.datetime.now(datetime.timezone.utc)

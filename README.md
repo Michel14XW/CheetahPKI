@@ -840,6 +840,7 @@ Dictionnaire `{nom canonique -> métadonnées}` : `oid`, `family`, `type`
    | `cle.backend == "liboqs"` pour ML-DSA | `"cryptography"` |
    | `raw_secret_key` de ML-DSA : 2 560, 4 032 ou 4 896 octets | Graine de 32 octets |
    | `createSignedCertPQC` avec un `ca_algorithm` qui n'est pas celui de la clé | `ValueError` |
+   | Signer avec une clé qui n'est pas celle du certificat de la CA, RSA et EC compris | `CertificateSigningError` |
 
 4. **Garder liboqs seulement** pour Falcon, SLH-DSA ou d'anciennes clés ML-DSA, en 0.17.0
    ou plus. La bibliothèque C n'est plus téléchargée toute seule.

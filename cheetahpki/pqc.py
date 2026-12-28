@@ -68,9 +68,10 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import mldsa
 
 from ._keyfiles import check_password
-from ._load import (hide_received_text, load_certificate, load_private_key, load_public_key,
-                    parse_ip, reason)
+from ._load import (CA_KEY_MISMATCH, check_ca_key, hide_received_text, load_certificate,
+                    load_private_key, load_public_key, parse_ip, reason)
 from .exceptions import (
+    CertificateSigningError,
     KeyPairGenerationError,
     PrivateKeyLoadError,
     PublicKeyLoadError,
@@ -1210,7 +1211,31 @@ _ED25519_OID = "1.3.101.112"
 _ED448_OID = "1.3.101.113"
 
 
-def _ca_signer_and_algid(ca_private_key_pem, ca_key_password, signature_hash):
+def _spki_of_certificate(certificate) -> bytes:
+    """Clé publique d'un certificat (SPKI DER), même d'un type que `cryptography` ne lit pas."""
+    tbs, after = _read_tlv(certificate.tbs_certificate_bytes)[1], 0
+    if tbs[0] == 0xA0:  # version
+        after = _read_tlv(tbs)[2]
+    for _ in range(5):  # numéro, algorithme, émetteur, dates, sujet
+        after = _read_tlv(tbs, after)[2]
+    return tbs[after:_read_tlv(tbs, after)[2]]
+
+
+def _check_ca_signature(signer: PQCSigner, tbs: bytes, signature: bytes, ca_spki: bytes) -> None:
+    """Refuse une signature que la clé publique de la CA ne vérifie pas.
+
+    Vérifier plutôt que comparer : la clé publique ne se tire pas d'une clé privée Falcon.
+    """
+    try:
+        algorithm, public_key = load_pqc_public_key_pem(_b64_pem(_PQC_PUB_LABEL, ca_spki))
+        same = algorithm == signer.algorithm and signer.verify(tbs, signature, public_key)
+    except PublicKeyLoadError:  # clé classique
+        same = False
+    if not same:
+        raise CertificateSigningError(CA_KEY_MISMATCH)
+
+
+def _ca_signer_and_algid(ca_private_key_pem, ca_key_password, signature_hash, ca_cert):
     """Résout la clé privée de la CA (PQC ou classique) en un signataire du TBS.
 
     :returns: tuple (sign_callable(tbs)->bytes, algid_der, ca_algo_label).
@@ -1234,7 +1259,12 @@ def _ca_signer_and_algid(ca_private_key_pem, ca_key_password, signature_hash):
     if loaded is not None:
         alg, raw_secret = loaded
         signer = PQCSigner(alg)
-        return (lambda tbs: signer.sign(tbs, raw_secret)), _algid(signer.oid), alg
+
+        def sign(tbs):
+            signature = signer.sign(tbs, raw_secret)
+            _check_ca_signature(signer, tbs, signature, _spki_of_certificate(ca_cert))
+            return signature
+        return sign, _algid(signer.oid), alg
 
     # 2) Clé classique via cryptography
     from cryptography.hazmat.primitives import hashes
@@ -1244,6 +1274,7 @@ def _ca_signer_and_algid(ca_private_key_pem, ca_key_password, signature_hash):
 
     if key is None:
         key = load_private_key(ca_private_key_pem, ca_key_password, "Clé privée de la CA")
+    check_ca_key(ca_cert, key)
     h = (signature_hash or "sha256").strip().lower()
     hash_obj = {"sha256": hashes.SHA256(), "sha384": hashes.SHA384(),
                 "sha512": hashes.SHA512()}.get(h, hashes.SHA256())
@@ -1371,7 +1402,7 @@ def createSignedCertHybrid(
     )
 
     sign_callable, sig_algid, _ca_label = _ca_signer_and_algid(
-        ca_private_key_pem, ca_key_password, signature_hash)
+        ca_private_key_pem, ca_key_password, signature_hash, ca_cert)
 
     tbs = _der_seq(
         _der_ctx(0, _der_int(2)),
@@ -1385,10 +1416,9 @@ def createSignedCertHybrid(
     )
     try:
         signature = sign_callable(tbs)
-    except UnsupportedAlgorithmError:
+    except (CertificateSigningError, UnsupportedAlgorithmError):
         raise
     except Exception as e:
-        from .exceptions import CertificateSigningError
         raise CertificateSigningError(f"Échec de la signature du certificat hybride : {e}")
 
     certificate = _der_seq(tbs, sig_algid, _der_bitstring(signature))
@@ -1503,8 +1533,9 @@ def createSignedCertPQC(
     except UnsupportedAlgorithmError:
         raise
     except Exception as e:
-        from .exceptions import CertificateSigningError
         raise CertificateSigningError(f"Échec de la signature PQC ({ca_alg}) : {e}")
+    if ca_spki is not None:
+        _check_ca_signature(signer, tbs, signature, ca_spki)
 
     certificate = _der_seq(
         tbs,

@@ -13,8 +13,8 @@ from .exceptions import (
     CertificateLoadError,
 )
 from ._keyfiles import certificate_path, default_certificate_name, save_certificate
-from ._load import (NO_HASH_KEYS, hide_received_text, load_certificate, load_private_key,
-                    load_public_key, read_file)
+from ._load import (NO_HASH_KEYS, check_ca_key, hide_received_text, load_certificate,
+                    load_private_key, load_public_key, read_file)
 from ._name import is_valid_email, build_subject_name, build_san_general_names
 from .extensions import merge_extensions
 
@@ -93,6 +93,7 @@ def createSignedInterCertFromBytes(
     ca_cert = load_certificate(ca_cert_pem, "Certificat de la CA", CertificateLoadError)
     ca_private_key = load_private_key(
         ca_private_key_pem, ca_key_password, "Clé privée de la CA", PrivateKeyLoadError)
+    check_ca_key(ca_cert, ca_private_key)
 
     subject = build_subject_name(
         country_code=country_code, region=region, city=city,
