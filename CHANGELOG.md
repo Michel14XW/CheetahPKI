@@ -34,13 +34,11 @@ Ferme les quatre défauts post-quantiques annoncés dans la 0.0.25. Guide : « P
   lisible ici ; la 0.0.25 ne lit pas le nouveau.
 - `PQC_ALGORITHMS[...]["oqs_names"]` ne contient plus les noms Dilithium et SPHINCS+,
   incompatibles avec les normes. Les alias comme `"Dilithium3"` sont toujours acceptés.
-
 - **La clé de la CA doit être celle de son certificat.** `createSignedCert`,
   `createSignedInterCert`, leurs variantes en mémoire, `createSignedCertHybrid`,
   `generateCRL` et `revokeCert` lèvent sinon `CertificateSigningError`, sans rien écrire.
   `createSignedCertPQC` fait de même si `ca_public_key_pem` est donné. Avant, le certificat
   ou la CRL sortait sans erreur, mais personne ne pouvait le vérifier.
-
 - **CA à clé RSA-PSS** : refusée (`UnsupportedAlgorithmError`). Le certificat sortait signé en
   PKCS#1 v1.5, et OpenSSL le refusait. Une clé RSA ordinaire n'est pas concernée.
 
@@ -74,8 +72,7 @@ Ferme les quatre défauts post-quantiques annoncés dans la 0.0.25. Guide : « P
 - **Une CA ML-DSA signe aussi avec les fonctions ordinaires** : `createSelfSignedRootCert`,
   `createSignedInterCert`, `createSignedCert`, leurs variantes en mémoire, `generateCRL`
   et `revokeCert`, avec ou sans mot de passe. `generateCsr` accepte aussi un objet clé
-  ML-DSA. `getCertificateInfo` donne le nom de
-  l'algorithme. Une réponse OCSP signée en ML-DSA reste refusée.
+  ML-DSA. `getCertificateInfo` donne le nom de l'algorithme. Une réponse OCSP signée en ML-DSA reste refusée.
 - Lecture des clés privées écrites en clair par OpenSSL : ML-DSA par toutes les fonctions,
   SLH-DSA par les fonctions post-quantiques. Avec mot de passe : ML-DSA seulement, si le
   fichier contient la graine seule. Le `README.md` donne la commande de conversion.

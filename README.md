@@ -10,7 +10,9 @@ Conçue pour être utilisée en backend Django (projet vXtend-PKI v3) mais utili
 
 > **Nouveau en 0.1.0** — **Post-quantique** : ML-DSA fonctionne sans rien installer de
 > plus : clés, certificats, CSR et CRL. L'ancien repli en Python, qui n'était pas
-> sûr, est retiré. Avant de mettre à jour :
+> sûr, est retiré. **Corrections pour tous** : `getCertificateInfo` lit les certificats avec
+> un nom DNS, et les CA créées par un autre logiciel signent correctement. Avant de mettre
+> à jour :
 > [Passer de la 0.0.25 à la 0.1.0](#passer-de-la-0025-à-la-010).
 
 > **Nouveau en 0.0.25** — **Corrections de sécurité** : client OCSP, fichiers et mots de
