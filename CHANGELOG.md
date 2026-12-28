@@ -37,8 +37,9 @@ installer la bibliothèque C avant `liboqs-python`.
   `overwrite=True`. Un renouvellement qui garde le même nom de fichier doit l'ajouter.
   Les CRL sont toujours remplacées.
 - **`pseudo`** : sans `output_filename`, il sert de nom de fichier et ne peut plus
-  contenir `/`, `\`, `:` ni caractère de contrôle, ni leurs imitations Unicode, ni
-  caractère qui inverse le sens de lecture (`ValueError`). `../ca/inter` remplaçait le
+  contenir `/`, `\`, `:` ni leurs principales imitations Unicode, ni caractère de
+  contrôle, invisible ou qui inverse le sens de lecture (`ValueError`). Deux lettres
+  d'alphabets différents peuvent encore se ressembler. `../ca/inter` remplaçait le
   certificat de la CA intermédiaire. Sous Windows, `* ? < > |` et les guillemets sont
   refusés avant de signer : le certificat était signé, puis perdu. Pour `*.exemple.tg`,
   donner `output_filename`.
@@ -56,8 +57,11 @@ installer la bibliothèque C avant `liboqs-python`.
   d'un chemin, d'un dossier ou d'un `uid`, avec ou sans sa ligne `BEGIN`, pouvait se
   retrouver en entier dans l'erreur, donc dans un journal. Les erreurs de lecture et
   d'écriture donnent maintenant un motif fixe, sans contenu, nom ni chemin, et l'erreur
-  d'origine n'y reste pas attachée. Les types d'exception ne changent pas ; un programme
-  qui cherche un texte précis dans le message, ou lit `filename`, doit être adapté.
+  d'origine n'y reste pas attachée. Un algorithme, une courbe, un hash, un profil ou une
+  adresse IP refusés ne sont plus cités non plus ; l'adresse OCSP l'est encore. Les types
+  d'exception ne changent pas, sauf `UnicodeEncodeError`, qui devient `ValueError`. Un
+  programme qui cherche un texte précis dans le message, ou lit `filename`, doit être
+  adapté.
 - Un mot de passe avec un caractère invalide en UTF-8 lève `ValueError` à la création et
   `PrivateKeyLoadError` à la lecture. L'erreur contenait le mot de passe en entier.
 - Windows : un antivirus ou une indexation qui ouvre un fichier dès sa création faisait

@@ -9,6 +9,7 @@ import re
 import secrets
 import sys
 import time
+import unicodedata
 from contextlib import contextmanager
 
 from ._load import system_reason
@@ -22,11 +23,15 @@ _UID = re.compile(r"[\w .@+-]+")
 # Séparateurs de chemin, « : » (lecteur ou flux Windows) et caractères de contrôle.
 _NOT_A_FILE_NAME = re.compile(r"[/\\:\x00-\x1f\x7f]")
 
-# Nom affiché autrement qu'il n'est écrit : sens de lecture inversé, sauts de ligne et
-# contrôles Unicode, caractères qui imitent « / », « \ » et « : ».
+# Nom affiché autrement qu'il n'est écrit. D'abord les principales imitations de « / »,
+# « \ » et « : », puis des caractères invisibles que leur catégorie Unicode ne trahit pas.
 _MISLEADING = re.compile(
-    r"[\u0080-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069"
-    r"\u2044\u2215\u29f8\uff0f\u2216\u29f5\u29f9\ufe68\uff3c\u2236\ua789\ufe55\uff1a]")
+    r"[\u2044\u2215\u2571\u27cb\u29f8\uff0f\u2216\u2572\u27cd\u29f5\u29f9\ufe68\uff3c"
+    r"\u2236\ua789\ufe55\uff1a"
+    r"\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\ufe00-\ufe0f\uffa0"
+    r"\U000e0100-\U000e01ef]")
+# Contrôle, format (invisibles, sens de lecture), moitié de caractère, sauts de ligne.
+_INVISIBLE_CATEGORIES = {"Cc", "Cf", "Cs", "Zl", "Zp"}
 
 # Refusés en plus par Windows dans un nom de fichier.
 _NOT_ON_WINDOWS = re.compile(r'[*?<>|"]')
@@ -88,11 +93,12 @@ def default_certificate_name(pseudo) -> str:
             "Le champ 'pseudo' sert ici de nom de fichier : / \\ : et les caractères de "
             "contrôle sont refusés. Choisir le nom du fichier avec `output_filename`."
         )
-    if _MISLEADING.search(str(pseudo)):
+    if _MISLEADING.search(str(pseudo)) or any(
+            unicodedata.category(c) in _INVISIBLE_CATEGORIES for c in str(pseudo)):
         raise ValueError(
             "Le champ 'pseudo' sert ici de nom de fichier : il contient un caractère Unicode "
-            "trompeur (sens de lecture inversé, fausse barre oblique ou faux « : »). Choisir "
-            "le nom du fichier avec `output_filename`."
+            "trompeur (invisible, sens de lecture inversé, fausse barre oblique ou faux "
+            "« : »). Choisir le nom du fichier avec `output_filename`."
         )
     if _refused_by_windows(str(pseudo)):
         raise ValueError(

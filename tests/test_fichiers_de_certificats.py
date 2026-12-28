@@ -101,7 +101,9 @@ class Certificats(unittest.TestCase):
 
     def test_pseudo_trompeur_a_l_affichage(self):
         """`facture-<sens inversé>gpj.exe` s'affiche « facture-exe.jpg »."""
-        for caractere in "\u202e\u2066\u200f\u2028\x85\u2044\u2215\uff0f\uff3c\uff1a":
+        for caractere in ("\u202e\u2066\u200f\u2028\x85\u2044\u2215\uff0f\uff3c\uff1a"  # sens, barres
+                          "\u200b\u200d\u2060\ufeff\u00ad\u3164\u2800\ufe0f\U000e0041"  # invisibles
+                          "\u2571\u2572\u27cb\u27cd"):
             pseudo = f"facture-{caractere}gpj"
             with self.subTest(caractere=f"U+{ord(caractere):04X}"):
                 with self.assertRaisesRegex(ValueError, "trompeur.*output_filename"):
