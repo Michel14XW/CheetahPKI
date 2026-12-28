@@ -25,6 +25,8 @@ _REASONS = (
 
 def reason(exc: Exception) -> str:
     """Motif fixe pour `exc`. Rien n'est repris de son message."""
+    if isinstance(exc, UnicodeEncodeError):
+        return "mot de passe contenant un caractère invalide en UTF-8"
     text = str(exc)
     for start, motif in _REASONS:
         if text.startswith(start):

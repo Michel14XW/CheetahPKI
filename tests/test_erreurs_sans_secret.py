@@ -144,6 +144,36 @@ class EnMemoire(Base):
                 lire(pqc._b64_pem(etiquette, sec1))
             self.assertNotRegex(" ".join(str(e) for e in enchainees(erreur.exception)), r"\d\.\d")
 
+    def test_mot_de_passe_invalide_non_cite(self):
+        """`UnicodeEncodeError` garde le texte entier dans son attribut `object`."""
+        secret = "Lomé-Kara-2026"
+        mdp = secret + "\udcff"
+        chiffree = pki.generateKeyPairBytes(algorithm="EC", private_key_password="mdp")[0]
+        pqc_chiffree = pqc._encrypt_secret_pem("ML-DSA-65", b"s" * 32, "mdp")
+        commun = dict(SUJET, ca_cert_pem=self.ca, ca_private_key_pem=chiffree,
+                      ca_key_password=mdp)
+        creer, lire = ValueError, pki.PrivateKeyLoadError
+        with tempfile.TemporaryDirectory() as d:
+            for nom, attendue, fonction in (
+                ("fichiers", creer, lambda: pki.generateKeyPair(
+                    "alice", key_directory=d, algorithm="EC", private_key_password=mdp)),
+                ("mémoire", creer, lambda: pki.generateKeyPairBytes(
+                    algorithm="EC", private_key_password=mdp)),
+                ("PQC", creer, lambda: pki.generateKeyPairPQC(private_key_password=mdp)),
+                ("racine", lire, lambda: pki.createSelfSignedRootCertFromBytes(
+                    private_key_pem=chiffree, key_password=mdp, **RACINE)),
+                ("cert", lire, lambda: pki.createSignedCertFromBytes(self.publique, **commun)),
+                ("inter", lire, lambda: pki.createSignedInterCertFromBytes(
+                    self.publique, **commun)),
+                ("lecture PQC", lire, lambda: pki.load_pqc_private_key_pem(pqc_chiffree, mdp)),
+            ):
+                with self.subTest(fonction=nom):
+                    with self.assertRaisesRegex(attendue, "caractère invalide") as erreur:
+                        fonction()
+                    self.assertIs(type(erreur.exception), attendue)
+                    self.assertNotIn(secret, tout_dire(erreur.exception))
+            self.assertEqual(os.listdir(d), [])
+
     def test_les_motifs_restent_utiles(self):
         chiffree = pki.generateKeyPairBytes(algorithm="EC", private_key_password="mdp")[0]
         for cle, mot_de_passe, motif in (

@@ -64,7 +64,7 @@ from dataclasses import dataclass, field
 from typing import Optional, Tuple
 
 from ._keyfiles import check_password
-from ._load import load_certificate, load_private_key, load_public_key
+from ._load import load_certificate, load_private_key, load_public_key, reason
 from .exceptions import (
     KeyPairGenerationError,
     PrivateKeyLoadError,
@@ -620,6 +620,8 @@ def load_pqc_private_key_pem(pem: bytes, password: Optional[str] = None) -> Tupl
         return algorithm, raw_sec
     except PrivateKeyLoadError:
         raise
+    except UnicodeEncodeError as e:
+        failure = PrivateKeyLoadError(f"Clé privée PQC illisible : {reason(e)}.")
     except Exception:
         # Motif fixe : dans une clé mal étiquetée, l'« OID » lu peut être la clé.
         failure = PrivateKeyLoadError(

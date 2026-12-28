@@ -43,13 +43,22 @@ def check_uid(uid) -> str:
 
 
 def check_password(password) -> None:
-    """Refuse un mot de passe vide : la clé serait écrite en clair sans que l'appelant le sache."""
+    """Refuse un mot de passe inutilisable, avant de générer la clé.
+
+    Vide, il donnerait une clé écrite en clair sans que l'appelant le sache.
+    """
     if password is None:
         return
     if not isinstance(password, str):
         raise ValueError("Le mot de passe doit être une chaîne de caractères.")
     if not password:
         raise ValueError("Mot de passe vide refusé. Pour une clé sans mot de passe : None.")
+    try:
+        password.encode("utf-8")
+        return
+    except UnicodeEncodeError:  # l'erreur d'origine contient le mot de passe
+        pass
+    raise ValueError("Mot de passe refusé : il contient un caractère invalide en UTF-8.")
 
 
 def default_certificate_name(pseudo) -> str:
