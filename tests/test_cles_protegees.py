@@ -60,7 +60,7 @@ class CleRSA(unittest.TestCase):
                                 ("PKCS8", b"-----BEGIN ENCRYPTED PRIVATE KEY-----")):
             with self.subTest(format=format_):
                 prive = cle.private_bytes(serialization.Encoding.PEM,
-                                          serialization.PrivateFormat[format_], chiffrement)
+                                          getattr(serialization.PrivateFormat, format_), chiffrement)
                 self.assertTrue(prive.startswith(entete))
                 ca = cheetahpki.createSelfSignedRootCertFromBytes(
                     pseudo="Racine", company="ACME", city="", region="", country_code="TG",
