@@ -64,9 +64,10 @@ class Versions(unittest.TestCase):
 class Readme(unittest.TestCase):
     """Le paquet n'est installé que depuis ce dépôt, sans étiquette inventée."""
 
-    def test_liboqs_python_jamais_conseille_seul(self):
-        """Sans la bibliothèque C, il la télécharge et la compile pendant l'import."""
-        self.assertNotIn("pip install liboqs-python", lire("README.md"))
+    def test_historique_non_reecrit(self):
+        """La 0.0.23 demandait liboqs-python 0.14, quel que soit le minimum actuel."""
+        entree = lire("README.md").split("### 0.0.23 ")[1].split("\n### ")[0]
+        self.assertIn("`liboqs-python>=0.14`", entree)
 
     def test_commandes_d_installation(self):
         commandes = re.findall(r"^pip install (.+)$", lire("README.md"), re.MULTILINE)
