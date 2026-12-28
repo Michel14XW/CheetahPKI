@@ -6,7 +6,8 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa, ec
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.asymmetric.ed448 import Ed448PrivateKey
-from ._keyfiles import check_uid, make_private_directory, refuse_existing, write_file
+from ._keyfiles import (check_password, check_uid, make_private_directory, refuse_existing,
+                        write_file)
 from ._pkcs8 import encrypt_pkcs8_pem
 from .exceptions import (KeySaveError,
                          InvalidKeySizeError, KeyPairGenerationError,
@@ -103,12 +104,14 @@ def generateKeyPair(uid: str, key_size: int = 4096, key_directory: str = "tmp/ke
         UnsupportedAlgorithmError: Si l'algorithme ou la courbe n'est pas supporté(e).
         KeySaveError: Si un des deux fichiers existe déjà, ou ne peut pas être écrit.
         KeyPairGenerationError: Si la génération de la paire de clés échoue.
-        ValueError: Si `uid` contient un chemin ou un caractère refusé.
+        ValueError: Si `uid` contient un chemin ou un caractère refusé, ou si le mot de
+            passe est vide.
 
     Warns:
         UserWarning: Si la clé est enregistrée sans mot de passe.
     """
     uid = check_uid(uid)
+    check_password(private_key_password)
 
     try:
         make_private_directory(key_directory)
@@ -149,9 +152,6 @@ def generateKeyPair(uid: str, key_size: int = 4096, key_directory: str = "tmp/ke
         raise InvalidKeySizeError(f"Taille de clé invalide : {key_size}. Erreur : {e}")
     except Exception as e:
         raise KeyPairGenerationError(f"Erreur lors de la génération de la paire de clés: {e}")
-
-    if private_key_password and not isinstance(private_key_password, str):
-        raise ValueError("Le mot de passe doit être une chaîne de caractères valide.")
 
     private_key_pem = _private_key_pem(private_key, private_key_password)
 
@@ -239,6 +239,7 @@ def generateKeyPairBytesEx(
     L'algorithme cryptographique est inchangé par rapport à `generateKeyPairBytes` :
     seul le format de retour change.
     """
+    check_password(private_key_password)
     try:
         if algorithm == "RSA":
             private_key = rsa.generate_private_key(
@@ -267,9 +268,6 @@ def generateKeyPairBytesEx(
         raise InvalidKeySizeError(f"Taille de clé invalide : {key_size}. Erreur : {e}")
     except Exception as e:
         raise KeyPairGenerationError(f"Erreur lors de la génération de la paire de clés: {e}")
-
-    if private_key_password and not isinstance(private_key_password, str):
-        raise ValueError("Le mot de passe doit être une chaîne de caractères valide.")
 
     is_password_protected = bool(private_key_password)
     private_key_pem = _private_key_pem(private_key, private_key_password)

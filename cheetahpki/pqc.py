@@ -63,6 +63,7 @@ import struct
 from dataclasses import dataclass, field
 from typing import Optional, Tuple
 
+from ._keyfiles import check_password
 from ._load import load_certificate, load_private_key, load_public_key
 from .exceptions import (
     KeyPairGenerationError,
@@ -727,8 +728,7 @@ def generateKeyPairPQC(
         KeyPairGenerationError: échec de la génération.
     """
     canonical = resolve_pqc_algorithm(algorithm)
-    if private_key_password is not None and not isinstance(private_key_password, str):
-        raise ValueError("Le mot de passe doit être une chaîne de caractères.")
+    check_password(private_key_password)
 
     signer = PQCSigner(canonical)
     try:

@@ -34,6 +34,16 @@ def check_uid(uid) -> str:
     return text
 
 
+def check_password(password) -> None:
+    """Refuse un mot de passe vide : la clé serait écrite en clair sans que l'appelant le sache."""
+    if password is None:
+        return
+    if not isinstance(password, str):
+        raise ValueError("Le mot de passe doit être une chaîne de caractères.")
+    if not password:
+        raise ValueError("Mot de passe vide refusé. Pour une clé sans mot de passe : None.")
+
+
 def default_certificate_name(pseudo) -> str:
     """Nom de fichier tiré de `pseudo`, ou `ValueError` s'il désigne un autre dossier.
 

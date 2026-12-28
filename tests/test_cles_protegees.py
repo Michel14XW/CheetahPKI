@@ -96,6 +96,31 @@ class NombreDeTours(unittest.TestCase):
                 self.assertEqual(lu.stdout.replace(b"\r", b""), publique, lu.stderr)
 
 
+class MotDePasseVide(unittest.TestCase):
+    """`""` donnait une clé en clair ; seul None veut dire « sans mot de passe »."""
+
+    def test_vide_ou_pas_une_chaine_refuse(self):
+        with tempfile.TemporaryDirectory() as dossier:
+            for nom, generer in (
+                ("disque", lambda mdp: cheetahpki.generateKeyPair(
+                    "alice", algorithm="EC", key_directory=dossier, private_key_password=mdp)),
+                ("octets", lambda mdp: cheetahpki.generateKeyPairBytes(
+                    algorithm="EC", private_key_password=mdp)),
+                ("octets_ex", lambda mdp: cheetahpki.generateKeyPairBytesEx(
+                    algorithm="EC", private_key_password=mdp)),
+                ("pqc", lambda mdp: cheetahpki.generateKeyPairPQC(private_key_password=mdp)),
+            ):
+                for mdp, motif in (("", "vide"), (b"", "chaîne"), (0, "chaîne"), (False, "chaîne")):
+                    with self.subTest(fonction=nom, mdp=mdp), \
+                            self.assertRaisesRegex(ValueError, motif):
+                        generer(mdp)
+            self.assertEqual(os.listdir(dossier), [])
+
+    def test_none_donne_une_cle_en_clair(self):
+        r = cheetahpki.generateKeyPairBytesEx(algorithm="EC", private_key_password=None)
+        self.assertFalse(r.is_password_protected)
+
+
 class CleRSA(unittest.TestCase):
     """L'ancien format (« Proc-Type: 4,ENCRYPTED ») protège mal le mot de passe."""
 

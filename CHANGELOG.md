@@ -29,15 +29,16 @@ L'historique jusqu'à la 0.0.24 est dans le `README.md`.
   contenir `/`, `\`, `:` ni caractère de contrôle (`ValueError`). `../ca/inter`
   remplaçait le certificat de la CA intermédiaire.
 
+- **Mot de passe vide** : `""` lève `ValueError` à la création d'une clé. Il donnait une
+  clé en clair. `None` veut dire « sans mot de passe ».
+
 ### Corrections
 - `import cheetahpki` échouait avec `cryptography` 51, y compris pour la 0.0.24.
   Les versions acceptées vont de 50.0.0 à 51.x. Pour retirer l'EKU par
   `extra_extensions`, utiliser `NO_EXTENDED_KEY_USAGE` : `cryptography` 51 refuse
   `x509.ExtendedKeyUsage([])`. `extended_key_usage=[]` ne change pas.
-
 - Une archive `.tar.gz` du dépôt installait le code de la 0.0.19, faille OCSP comprise,
   sous le numéro 0.0.24 : `build/` était suivi par git.
-
 - **Clé privée dans les messages d'erreur** : un PEM sur une seule ligne, mal coupé, ou
   donné à la place d'un chemin pouvait se retrouver en entier dans l'erreur, donc dans
   un journal. Toutes les fonctions qui lisent une clé, un certificat, une demande ou une

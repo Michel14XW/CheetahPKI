@@ -232,7 +232,7 @@ priv, pub = generateKeyPair(uid="frank", algorithm="Ed448")
 | `uid` | str | — | Identifiant unique du propriétaire (utilisé dans le nom de fichier). Lettres, chiffres, espace et `. _ - @ +` ; un chemin est refusé (`ValueError`). |
 | `key_size` | int | 4096 | Taille RSA en bits (ignoré pour EC/Ed*). |
 | `key_directory` | str | `"tmp/keys"` | Répertoire de sortie. |
-| `private_key_password` | str | None | Chiffrement PEM de la clé privée (optionnel). |
+| `private_key_password` | str | None | Chiffre la clé privée. `None` : clé en clair. Une chaîne vide est refusée. |
 | `algorithm` | str | `"RSA"` | `"RSA"`, `"EC"`, `"Ed25519"`, `"Ed448"`. |
 | `curve` | str | `"P-256"` | Courbe EC uniquement : `"P-256"`, `"P-384"`, `"P-521"`. |
 | `overwrite` | bool | `False` | Remplacer une paire existante du même `uid`. L'ancienne clé privée est alors perdue. |
