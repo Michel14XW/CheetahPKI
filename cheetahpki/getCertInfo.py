@@ -16,9 +16,9 @@ def _read_path(cert_pem_path: str) -> bytes:
 # ---------------------------------------------------------------------------
 
 def get_owner_from_bytes(cert_pem: bytes) -> str:
-    """Retourne le CN (Common Name) d'un certificat PEM reçu en mémoire."""
-    cert = _load_cert(cert_pem)
-    return cert.subject.get_attributes_for_oid(x509.NameOID.COMMON_NAME)[0].value
+    """Retourne le CN (Common Name) d'un certificat PEM reçu en mémoire, `""` s'il n'en a pas."""
+    names = _load_cert(cert_pem).subject.get_attributes_for_oid(x509.NameOID.COMMON_NAME)
+    return names[0].value if names else ""
 
 
 def get_serial_number_from_bytes(cert_pem: bytes) -> int:
@@ -41,7 +41,7 @@ def get_validity_start_from_bytes(cert_pem: bytes):
 # ---------------------------------------------------------------------------
 
 def get_owner(cert_pem_path: str) -> str:
-    """Prend un chemin PEM et retourne le Common Name du sujet."""
+    """Prend un chemin PEM et retourne le Common Name du sujet, `""` s'il n'en a pas."""
     return get_owner_from_bytes(_read_path(cert_pem_path))
 
 

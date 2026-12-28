@@ -50,6 +50,8 @@ Ferme les quatre défauts post-quantiques annoncés dans la 0.0.25. Guide : « P
   (« unable to get local issuer certificate », « unable to get certificate CRL »).
   L'identifiant est maintenant repris du certificat de la CA. **Les versions précédentes
   ont ce défaut.** Rien ne change pour les CA créées par CheetahPKI.
+- `get_owner` et `get_owner_from_bytes` plantaient (`IndexError`) sur un certificat sans nom
+  commun. Ils rendent `""`.
 - Mauvais mot de passe : une fois sur 256, l'erreur disait « contenu illisible ». Elle dit
   toujours « mot de passe incorrect ou clé abîmée ». Une telle clé n'a jamais été acceptée.
 - `parseCsr` rendait les adresses IP sous la forme `<IPAddress(value=10.0.0.5)>`. Il rend
