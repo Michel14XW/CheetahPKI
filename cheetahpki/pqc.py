@@ -21,10 +21,12 @@ de vXtend-PKI, dont ce module est la promotion dans la bibliothèque) :
       ÉDUCATIVE : elle n'est pas constante en temps, n'a pas été auditée et
       n'est pas interopérable avec d'autres bibliothèques. NE JAMAIS l'utiliser
       en production — installer liboqs-python.
+      Générer une clé ou signer avec ce repli demande `allow_experimental=True` ;
+      sinon `UnsupportedAlgorithmError`. Vérifier et relire restent possibles.
 
 Surface publique :
     PQC_ALGORITHMS          dict {nom canonique -> métadonnées}
-    PQC_AVAILABLE           bool — au moins un backend opérationnel
+    PQC_AVAILABLE           bool — liboqs présente (le repli Python ne compte pas)
     PQC_BACKEND             "liboqs" | "python_native"
     list_pqc_algorithms()   liste filtrée des algos réellement disponibles
     resolve_pqc_algorithm() normalise un alias (ex. "Dilithium3" -> "ML-DSA-65")
@@ -233,10 +235,10 @@ try:
     logger.info("[PQC] liboqs-python détecté — backend OQS activé.")
 except Exception:  # ImportError, ou erreur de chargement de la lib C
     PQC_BACKEND = "python_native"
-    PQC_AVAILABLE = True  # le fallback natif couvre au moins ML-DSA-65
     logger.info(
-        "[PQC] liboqs-python indisponible — fallback Python natif "
-        "(ML-DSA-65, RECHERCHE UNIQUEMENT). Installer : pip install liboqs-python"
+        "[PQC] liboqs-python indisponible — génération et signature désactivées, sauf "
+        "allow_experimental=True (ML-DSA-65, RECHERCHE UNIQUEMENT). "
+        "Installer : pip install liboqs-python"
     )
 
 # Algorithmes couverts par l'implémentation native (recherche)
@@ -260,16 +262,16 @@ def _oqs_mechanism_for(canonical: str) -> Optional[str]:
 def list_pqc_algorithms() -> dict:
     """Liste les algorithmes PQC réellement disponibles sur ce système.
 
-    :returns: dict {backend, signature: [...], all: [...]} où `signature`
-        contient les noms canoniques utilisables avec le backend courant et
-        `all` la totalité du catalogue (métadonnées).
+    :returns: dict {backend, signature: [...], experimental: [...], all: [...]} où
+        `signature` contient les noms canoniques utilisables sans option (liste
+        vide sans liboqs), `experimental` ceux qui demandent
+        `allow_experimental=True`, et `all` la totalité du catalogue.
     """
-    if _liboqs is not None:
-        usable = [c for c in PQC_ALGORITHMS if _oqs_mechanism_for(c) is not None]
-        return {"backend": "liboqs", "signature": usable, "all": list(PQC_ALGORITHMS)}
+    usable = [c for c in PQC_ALGORITHMS if _oqs_mechanism_for(c) is not None]
     return {
-        "backend": "python_native",
-        "signature": sorted(_NATIVE_SUPPORTED),
+        "backend": PQC_BACKEND,
+        "signature": usable,
+        "experimental": sorted(_NATIVE_SUPPORTED.difference(usable)),
         "all": list(PQC_ALGORITHMS),
     }
 
@@ -287,12 +289,16 @@ class PQCSigner:
 
     Sélectionne automatiquement le meilleur backend :
         1. liboqs (production) — tous les algorithmes du catalogue ;
-        2. Python natif (recherche) — ML-DSA-65 uniquement.
+        2. Python natif (recherche) — ML-DSA-65 uniquement. Il vérifie sans
+           condition, mais ne génère et ne signe qu'avec `allow_experimental`.
 
     :param algorithm: nom canonique ou alias (ex. "ML-DSA-65", "Dilithium3").
+    :param allow_experimental: autorise le repli Python, ni sûr ni interopérable.
+        Réservé aux essais en laboratoire. Sans effet quand liboqs est là.
     """
 
-    def __init__(self, algorithm: str = "ML-DSA-65"):
+    def __init__(self, algorithm: str = "ML-DSA-65", allow_experimental: bool = False):
+        self.allow_experimental = allow_experimental
         self.algorithm = resolve_pqc_algorithm(algorithm)
         self.meta = PQC_ALGORITHMS[self.algorithm]
         self._mechanism = _oqs_mechanism_for(self.algorithm)
@@ -313,10 +319,19 @@ class PQCSigner:
                 f"est requis (le fallback natif ne couvre que {sorted(_NATIVE_SUPPORTED)})."
             )
 
+    def _require_secure_backend(self) -> None:
+        if self.backend != "liboqs" and not self.allow_experimental:
+            raise UnsupportedAlgorithmError(
+                f"{self.algorithm} : liboqs-python est requis pour générer une clé ou "
+                "signer. Le repli en Python n'est ni sûr ni interopérable ; pour un "
+                "essai en laboratoire seulement, passer allow_experimental=True."
+            )
+
     # ── Opérations cryptographiques ──────────────────────────────────────────
 
     def generate_keypair(self) -> Tuple[bytes, bytes]:
         """Génère (public_key_bytes, secret_key_bytes) bruts."""
+        self._require_secure_backend()
         if self.backend == "liboqs":
             with _liboqs.Signature(self._mechanism) as signer:
                 pub = signer.generate_keypair()
@@ -326,6 +341,7 @@ class PQCSigner:
 
     def sign(self, message: bytes, secret_key: bytes) -> bytes:
         """Signe `message` avec la clé secrète brute."""
+        self._require_secure_backend()
         if self.backend == "liboqs":
             with _liboqs.Signature(self._mechanism, secret_key) as signer:
                 return signer.sign(message)
@@ -719,6 +735,7 @@ class PQCKeyPairResult:
 def generateKeyPairPQC(
     algorithm: str = "ML-DSA-65",
     private_key_password: Optional[str] = None,
+    allow_experimental: bool = False,
 ) -> PQCKeyPairResult:
     """Génère une paire de clés post-quantique **en mémoire**.
 
@@ -727,6 +744,8 @@ def generateKeyPairPQC(
             "Falcon-512", "SLH-DSA-SHA2-128f").
         private_key_password: mot de passe optionnel — chiffre la clé privée
             (PBKDF2-SHA256 + AES-256-GCM, conteneur PEM `PQC ENCRYPTED PRIVATE KEY`).
+        allow_experimental: sans liboqs, autorise le repli Python (ML-DSA-65), ni
+            sûr ni interopérable. Laboratoire seulement.
 
     Returns:
         PQCKeyPairResult.
@@ -738,7 +757,7 @@ def generateKeyPairPQC(
     canonical = resolve_pqc_algorithm(algorithm)
     check_password(private_key_password)
 
-    signer = PQCSigner(canonical)
+    signer = PQCSigner(canonical, allow_experimental)
     try:
         raw_pub, raw_sec = signer.generate_keypair()
     except UnsupportedAlgorithmError:
@@ -1010,7 +1029,8 @@ _ED25519_OID = "1.3.101.112"
 _ED448_OID = "1.3.101.113"
 
 
-def _ca_signer_and_algid(ca_private_key_pem, ca_key_password, signature_hash):
+def _ca_signer_and_algid(ca_private_key_pem, ca_key_password, signature_hash,
+                         allow_experimental=False):
     """Résout la clé privée de la CA (PQC ou classique) en un signataire du TBS.
 
     :returns: tuple (sign_callable(tbs)->bytes, algid_der, ca_algo_label).
@@ -1018,7 +1038,7 @@ def _ca_signer_and_algid(ca_private_key_pem, ca_key_password, signature_hash):
     # 1) Clé PQC (PKCS#8 maison ou conteneur chiffré) ?
     try:
         alg, raw_secret = load_pqc_private_key_pem(ca_private_key_pem, ca_key_password)
-        signer = PQCSigner(alg)
+        signer = PQCSigner(alg, allow_experimental)
         oid = PQC_ALGORITHMS[alg]["oid"]
         return (lambda tbs: signer.sign(tbs, raw_secret)), _algid(oid), alg
     except PrivateKeyLoadError:
@@ -1079,6 +1099,7 @@ def createSignedCertHybrid(
     key_usage=None,
     extended_key_usage: Optional[list] = None,
     subject=None,
+    allow_experimental: bool = False,
 ) -> bytes:
     """Émet un certificat X.509 dont le **sujet** porte une clé post-quantique
     (ML-DSA / Falcon / SLH-DSA), signé par une CA dont la clé peut être
@@ -1097,6 +1118,9 @@ def createSignedCertHybrid(
     ``key_usage`` (``x509.KeyUsage``, critique), ``extended_key_usage`` (liste
     d'OID ; ``[]`` = pas d'EKU), ``extra_extensions`` (fusion par OID) et
     ``subject`` (``x509.Name`` repris tel quel, ex. ``csr.subject``).
+
+    ``allow_experimental`` ne sert que pour une CA à clé PQC sans liboqs : voir
+    `PQCSigner`. Une CA classique n'en a pas besoin.
     """
     from cryptography import x509
 
@@ -1158,7 +1182,7 @@ def createSignedCertHybrid(
     )
 
     sign_callable, sig_algid, _ca_label = _ca_signer_and_algid(
-        ca_private_key_pem, ca_key_password, signature_hash)
+        ca_private_key_pem, ca_key_password, signature_hash, allow_experimental)
 
     tbs = _der_seq(
         _der_ctx(0, _der_int(2)),
@@ -1172,6 +1196,8 @@ def createSignedCertHybrid(
     )
     try:
         signature = sign_callable(tbs)
+    except UnsupportedAlgorithmError:
+        raise
     except Exception as e:
         from .exceptions import CertificateSigningError
         raise CertificateSigningError(f"Échec de la signature du certificat hybride : {e}")
@@ -1204,6 +1230,7 @@ def createSignedCertPQC(
     is_ca: bool = False,
     path_length: Optional[int] = None,
     serial_number: Optional[int] = None,
+    allow_experimental: bool = False,
 ) -> bytes:
     """Crée un certificat X.509 (RFC 5280) signé par une CA dont la clé est PQC.
 
@@ -1219,11 +1246,14 @@ def createSignedCertPQC(
         ca_private_key_pem: clé privée PQC de la CA (générée par generateKeyPairPQC).
         ca_subject: dict des composants du nom de la CA (issuer). Clés acceptées :
             common_name, company, department, city, region, country_code, email.
-        ca_algorithm: algorithme de la clé CA (canonique ou alias).
+        ca_algorithm: algorithme de la clé CA (canonique ou alias). `ValueError`
+            si la clé fournie est d'un autre algorithme.
         ca_key_password: mot de passe de la clé CA si chiffrée.
         ca_public_key_pem: clé publique de la CA (pour l'AuthorityKeyIdentifier).
         is_ca / path_length: pour émettre un certificat intermédiaire.
         serial_number: numéro de série (aléatoire 64 bits si absent).
+        allow_experimental: sans liboqs, autorise la signature par le repli Python,
+            ni sûr ni interopérable. Laboratoire seulement.
 
     Returns:
         bytes — certificat au format PEM.
@@ -1238,10 +1268,14 @@ def createSignedCertPQC(
 
     ca_alg = resolve_pqc_algorithm(ca_algorithm)
     ca_oid = PQC_ALGORITHMS[ca_alg]["oid"]
-    signer = PQCSigner(ca_alg)
+    signer = PQCSigner(ca_alg, allow_experimental)
 
     # Clé privée CA
-    _alg_loaded, ca_secret = load_pqc_private_key_pem(ca_private_key_pem, ca_key_password)
+    alg_loaded, ca_secret = load_pqc_private_key_pem(ca_private_key_pem, ca_key_password)
+    if alg_loaded != ca_alg:
+        raise ValueError(
+            f"La clé de la CA est une clé {alg_loaded}, mais ca_algorithm vaut {ca_alg}."
+        )
 
     # SPKI du sujet + de la CA
     subject_spki = _spki_from_any_pem(subject_public_key_pem)
@@ -1282,6 +1316,8 @@ def createSignedCertPQC(
     # ── Signature PQC sur le TBS DER ─────────────────────────────────────────
     try:
         signature = signer.sign(tbs, ca_secret)
+    except UnsupportedAlgorithmError:
+        raise
     except Exception as e:
         from .exceptions import CertificateSigningError
         raise CertificateSigningError(f"Échec de la signature PQC ({ca_alg}) : {e}")

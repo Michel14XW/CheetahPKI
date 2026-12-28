@@ -2,6 +2,20 @@
 
 L'historique jusqu'à la 0.0.24 est dans le `README.md`.
 
+## 0.1.0 (non publiée)
+
+### Ruptures
+- **Post-quantique sans liboqs** : `generateKeyPairPQC`, `createSignedCertPQC`,
+  `PQCSigner.generate_keypair`, `PQCSigner.sign`, et `createSignedCertHybrid` avec une
+  CA à clé PQC lèvent `UnsupportedAlgorithmError`. Pour un essai en laboratoire :
+  `allow_experimental=True`. `PQC_AVAILABLE` vaut `False` et
+  `list_pqc_algorithms()["signature"]` est vide. Rien ne change avec liboqs.
+- `createSignedCertPQC` lève `ValueError` si la clé de la CA n'est pas du type annoncé
+  par `ca_algorithm`. Avant, le certificat produit était faux.
+
+### Ajouts
+- `list_pqc_algorithms()` : clé `experimental`.
+
 ## 0.0.25 (non publiée)
 
 **Pas encore corrigé, prévu en 0.1.0**, seulement pour le post-quantique :

@@ -112,14 +112,12 @@ Conçue pour être utilisée en backend Django (projet vXtend-PKI v3) mais utili
 | SLH-DSA-SHA2-128f/128s/192f/256f | Haché | 1–5 | FIPS 205 | 🧪 Expérimental |
 | SLH-DSA-SHAKE-128f/256f | Haché | 1–5 | FIPS 205 | 🧪 Expérimental |
 
-> **Production :** installer d'abord la bibliothèque C
-> [liboqs](https://openquantumsafe.org/), puis `liboqs-python` (voir
-> [Installation](#installation)), qui fournit toutes les familles ci-dessus. Si la
-> bibliothèque C manque, `import cheetahpki` la télécharge et la compile, et peut
-> arrêter le programme. Sans liboqs-python, un **fallback Python natif**
-> couvre **uniquement ML-DSA-65** — il est *interne-cohérent* (sign/verify
-> fonctionnent) mais **non interopérable** et **non audité** : RECHERCHE / DÉMO
-> uniquement, jamais en production. Voir [Post-quantique (0.0.18)](#post-quantique-018).
+> **Production :** installer `liboqs-python` (`pip install liboqs-python`) qui
+> fournit toutes les familles ci-dessus via la bibliothèque C
+> [liboqs](https://openquantumsafe.org/). Sans liboqs, générer une clé ou signer
+> lève `UnsupportedAlgorithmError`. Un **repli en Python** couvre **uniquement
+> ML-DSA-65**, avec l'option `allow_experimental=True` : **non interopérable** et
+> **non audité**, il est réservé à la recherche, jamais à la production. Voir [Post-quantique (0.0.18)](#post-quantique-018).
 
 Constantes exportées :
 
@@ -169,7 +167,7 @@ python -m pytest tests/
 | Type | Paquet | Rôle |
 |------|--------|------|
 | obligatoire | `cryptography>=50.0.0,<52` | Tout le moteur X.509 / clés / CRL / OCSP. Plancher de sécurité : les versions antérieures ont des vulnérabilités connues (pip-audit). Plafond : seules les versions majeures testées (50 et 51) sont acceptées. |
-| optionnel `[pqc]` | `liboqs-python>=0.17.0` | Backend PQC de production (ML-DSA, Falcon, SLH-DSA). Sans lui : fallback Python natif ML-DSA-65 (R&D). |
+| optionnel `[pqc]` | `liboqs-python>=0.14` | Backend PQC de production (ML-DSA, Falcon, SLH-DSA). Sans lui : génération et signature PQC refusées, sauf `allow_experimental=True` (ML-DSA-65, R&D). |
 | optionnel `[test]` | `pytest>=9.0.3` | Suite `tests/`. |
 
 Le client OCSP (`checkOCSPStatus`) n'utilise que la bibliothèque standard (`urllib`).
@@ -673,16 +671,20 @@ normalisation) par le NIST : **ML-DSA** (FIPS 204, ex-Dilithium), **Falcon**
 1. **liboqs (production)** — si `liboqs-python` est installé, *tous* les
    algorithmes du catalogue sont disponibles, via la bibliothèque C
    [Open Quantum Safe](https://openquantumsafe.org/).
-2. **Fallback Python natif (recherche)** — si liboqs est absent, seul
-   **ML-DSA-65** est disponible via une implémentation Python pure. Elle est
-   **interne-cohérente** (une signature produite est vérifiable localement) mais
-   **non interopérable** avec liboqs/OpenSSL et **non auditée** :
-   RECHERCHE / DÉMO uniquement.
+2. **Repli Python (recherche)** — si liboqs est absent, générer une clé ou signer
+   lève `UnsupportedAlgorithmError`. L'option `allow_experimental=True` autorise
+   **ML-DSA-65** en Python pur. Une signature produite ainsi n'est vérifiable que
+   par ce module : code **non interopérable** avec liboqs/OpenSSL et **non audité**,
+   RECHERCHE / DÉMO uniquement. Vérifier et relire une clé ne demandent pas l'option.
+
+L'option existe sur `generateKeyPairPQC`, `createSignedCertPQC`,
+`createSignedCertHybrid` (CA à clé PQC seulement) et `PQCSigner`.
 
 ```python
 from cheetahpki import PQC_BACKEND, PQC_AVAILABLE, list_pqc_algorithms
+print(PQC_AVAILABLE)          # True seulement si liboqs est là
 print(PQC_BACKEND)            # "liboqs" ou "python_native"
-print(list_pqc_algorithms())  # algos réellement utilisables sur ce système
+print(list_pqc_algorithms())  # "signature" : utilisables ; "experimental" : avec l'option
 ```
 
 ### Génération de clés — `generateKeyPairPQC`
