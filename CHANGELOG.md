@@ -41,6 +41,9 @@ Ferme les quatre défauts post-quantiques annoncés dans la 0.0.25. Guide : « P
   `createSignedCertPQC` fait de même si `ca_public_key_pem` est donné. Avant, le certificat
   ou la CRL sortait sans erreur, mais personne ne pouvait le vérifier.
 
+- **CA à clé RSA-PSS** : refusée (`UnsupportedAlgorithmError`). Le certificat sortait signé en
+  PKCS#1 v1.5, et OpenSSL le refusait. Une clé RSA ordinaire n'est pas concernée.
+
 ### Corrections
 - **`getCertificateInfo` plantait sur tout certificat qui a un nom DNS**
   (`AttributeError`). **La 0.0.25 et les versions d'avant ont ce défaut** : passer à la

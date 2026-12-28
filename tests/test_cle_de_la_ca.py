@@ -1,10 +1,12 @@
 """Une CA dont la clé et le certificat ne vont pas ensemble ne rend rien."""
 import os
+import shutil
+import subprocess
 import unittest
 from pathlib import Path
 
 import cheetahpki as pki
-from cheetahpki.exceptions import CertificateSigningError
+from cheetahpki.exceptions import CertificateSigningError, UnsupportedAlgorithmError
 from temporaire import TemporaryDirectory
 
 LIEU = dict(city="Kpalimé", region="Plateaux", country_code="TG", valid_days=30)
@@ -75,6 +77,25 @@ class CleEtCertificatDeLaCA(unittest.TestCase):
                         appel()
                     sortie = self.dossier / "sortie"
                     self.assertEqual(os.listdir(sortie) if sortie.exists() else [], [])
+
+    @unittest.skipUnless(shutil.which("openssl"), "openssl absent")
+    def test_ca_rsa_pss_refusee(self):
+        """Certificat dont la clé est annoncée RSA-PSS : `cryptography` ne sait pas en créer."""
+        for restreinte in ([], ["-pkeyopt", "rsa_pss_keygen_md:sha256", "-pkeyopt",
+                                "rsa_pss_keygen_mgf1_md:sha256"]):
+            for commande in (
+                    ["genpkey", "-algorithm", "RSA-PSS", "-pkeyopt", "rsa_keygen_bits:2048",
+                     *restreinte, "-out", "pss.key"],
+                    ["req", "-x509", "-new", "-key", "pss.key", "-sha256", "-days", "9", "-subj",
+                     "/CN=CA PSS", "-out", "pss.pem"]):
+                subprocess.run(["openssl", *commande], cwd=self.dossier, check=True,
+                               capture_output=True)
+            privee, ca = ((self.dossier / f"pss.{e}").read_bytes() for e in ("key", "pem"))
+            for fonction, appel in self.appels(privee, ca, None, "RSA"):
+                with self.subTest(restreinte=bool(restreinte), fonction=fonction), \
+                        self.assertRaisesRegex(UnsupportedAlgorithmError, "RSA-PSS"):
+                    appel()
+            self.assertFalse((self.dossier / "sortie").exists())
 
     def test_bonne_cle(self):
         for nom in (*CLES, "ML-DSA-44", "ML-DSA-65", "ML-DSA-87"):

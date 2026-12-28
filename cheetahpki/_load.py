@@ -15,7 +15,8 @@ from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed448, ed25519, mldsa
 
-from .exceptions import CertificateSigningError, PrivateKeyLoadError
+from .exceptions import (CertificateSigningError, PrivateKeyLoadError,
+                         UnsupportedAlgorithmError)
 
 # Clés qui signent sans hachage choisi à part : `sign(cle, None)`.
 NO_HASH_KEYS = (ed25519.Ed25519PrivateKey, ed448.Ed448PrivateKey, mldsa.MLDSA44PrivateKey,
@@ -134,7 +135,14 @@ CA_KEY_MISMATCH = ("La clé privée de la CA ne correspond pas à son certificat
 
 
 def check_ca_key(ca_cert, ca_private_key) -> None:
-    """Refuse de signer si la clé n'est pas celle du certificat de la CA."""
+    """Refuse de signer si la clé n'est pas celle du certificat de la CA.
+
+    Une clé RSA-PSS ne peut signer qu'en PSS (RFC 4055 §1.2) ; ici, RSA signe en PKCS#1 v1.5.
+    """
+    if ca_cert.public_key_algorithm_oid == x509.PublicKeyAlgorithmOID.RSASSA_PSS:
+        raise UnsupportedAlgorithmError(
+            "CA à clé RSA-PSS non prise en charge : ses certificats seraient refusés. Utiliser "
+            "une CA à clé RSA ordinaire, EC, Ed25519, Ed448 ou ML-DSA.")
     try:
         same = ca_cert.public_key() == ca_private_key.public_key()
     except (UnsupportedAlgorithm, ValueError):  # clé d'un type que `cryptography` ne lit pas
