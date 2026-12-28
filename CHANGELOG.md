@@ -32,7 +32,6 @@ fonctions post-quantiques en production sans `liboqs`.
 - **`pseudo`** : sans `output_filename`, il sert de nom de fichier et ne peut plus
   contenir `/`, `\`, `:` ni caractère de contrôle (`ValueError`). `../ca/inter`
   remplaçait le certificat de la CA intermédiaire.
-
 - **Mot de passe vide** : `""` lève `ValueError` à la création d'une clé. Il donnait une
   clé en clair. `None` veut dire « sans mot de passe ».
 

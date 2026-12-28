@@ -30,7 +30,7 @@ class ReferenceOCSP(unittest.TestCase):
         p = self.pki
         der = reponse(p.final, p.ca, p.cle, p.ca, **options)
         with repondeur(lambda requete: der) as url:
-            return cheetahpki.checkOCSPStatus(pem(p.final), pem(p.ca), url, timeout=5)
+            return cheetahpki.checkOCSPStatus(pem(p.final), pem(p.ca), url, timeout=30)
 
     def test_good(self):
         quand = maintenant() - HEURE

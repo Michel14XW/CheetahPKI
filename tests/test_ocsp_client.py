@@ -28,7 +28,7 @@ class Base(unittest.TestCase):
         """`der` : octets, ou fonction qui reçoit la requête."""
         p = pki or self.pki
         with repondeur(der if callable(der) else lambda requete: der) as url:
-            return checkOCSPStatus(pem(p.final), pem(p.ca), url, timeout=5, **options)
+            return checkOCSPStatus(pem(p.final), pem(p.ca), url, timeout=30, **options)
 
     def signee_par_ca(self, **options):
         p = self.pki

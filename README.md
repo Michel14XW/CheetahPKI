@@ -168,7 +168,7 @@ python -m pytest tests/
 |------|--------|------|
 | obligatoire | `cryptography>=50.0.0,<52` | Tout le moteur X.509 / clés / CRL / OCSP. Plancher de sécurité : les versions antérieures ont des vulnérabilités connues (pip-audit). Plafond : seules les versions majeures testées (50 et 51) sont acceptées. |
 | optionnel `[pqc]` | `liboqs-python>=0.14` | Backend PQC de production (ML-DSA, Falcon, SLH-DSA). Sans lui : fallback Python natif ML-DSA-65 (R&D). |
-| optionnel `[test]` | `pytest>=8` | Suite `tests/`. |
+| optionnel `[test]` | `pytest>=9.0.3` | Suite `tests/`. |
 
 Le client OCSP (`checkOCSPStatus`) n'utilise que la bibliothèque standard (`urllib`).
 
