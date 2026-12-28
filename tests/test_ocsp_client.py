@@ -235,8 +235,11 @@ class CasQueLeConstructeurNeSaitPasProduire(Base):
         self.refuse("invalide", en_rsa_pss(der, nouvelle_cle("RSA"), hashes.SHA256()), pki=p)
         inconnu = reponse(p.final, p.ca, p.cle, p.ca, statut=ocsp.OCSPCertStatus.UNKNOWN)
         falsifiee = en_rsa_pss(inconnu, p.cle, hashes.SHA256())
-        self.assertEqual(falsifiee.count(b"\x82\x00\x18"), 1)
-        self.refuse("invalide", falsifiee.replace(b"\x82\x00\x18", b"\x80\x00\x18"), pki=p)
+        # Statut, puis date de 15 caractères « 20... » : trois octets seuls se retrouvent
+        # parfois par hasard dans la signature.
+        self.assertEqual(falsifiee.count(b"\x82\x00\x18\x0f20"), 1)
+        self.refuse("invalide", falsifiee.replace(b"\x82\x00\x18\x0f20", b"\x80\x00\x18\x0f20"),
+                    pki=p)
 
     def test_rsa_pss_annonce_par_un_repondeur_a_cle_ec(self):
         p = self.pki
