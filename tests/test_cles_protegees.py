@@ -2,7 +2,6 @@
 import os
 import shutil
 import subprocess
-import tempfile
 import unittest
 from unittest import mock
 
@@ -13,6 +12,7 @@ from cryptography.hazmat.primitives.asymmetric import ec, ed25519, ed448, rsa
 import cheetahpki
 from cheetahpki import PrivateKeyLoadError, load_pqc_private_key_pem, pqc
 from cheetahpki._pkcs8 import encrypt_pkcs8_pem
+from temporaire import TemporaryDirectory
 
 MDP = "mot-de-passe-de-test"
 
@@ -62,7 +62,7 @@ class NombreDeTours(unittest.TestCase):
                     r.public_key_pem)
 
     def test_sur_disque(self):
-        with tempfile.TemporaryDirectory() as dossier:
+        with TemporaryDirectory() as dossier:
             chemin, _ = cheetahpki.generateKeyPair(
                 "alice", algorithm="EC", key_directory=dossier, private_key_password=MDP)
             with open(chemin, "rb") as f:
@@ -100,7 +100,7 @@ class MotDePasseVide(unittest.TestCase):
     """`""` donnait une clé en clair ; seul None veut dire « sans mot de passe »."""
 
     def test_vide_ou_pas_une_chaine_refuse(self):
-        with tempfile.TemporaryDirectory() as dossier:
+        with TemporaryDirectory() as dossier:
             for nom, generer in (
                 ("disque", lambda mdp: cheetahpki.generateKeyPair(
                     "alice", algorithm="EC", key_directory=dossier, private_key_password=mdp)),
@@ -135,7 +135,7 @@ class CleRSA(unittest.TestCase):
             algorithm="RSA", key_size=2048, private_key_password=MDP)[0])
 
     def test_sur_disque(self):
-        with tempfile.TemporaryDirectory() as dossier:
+        with TemporaryDirectory() as dossier:
             chemin, _ = cheetahpki.generateKeyPair(
                 "alice", key_size=2048, key_directory=dossier, private_key_password=MDP)
             with open(chemin, "rb") as f:

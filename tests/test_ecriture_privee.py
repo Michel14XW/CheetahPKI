@@ -1,14 +1,17 @@
 """Module `_keyfiles` : nom sûr et droits restreints dès la création du fichier."""
+import errno
 import os
 import re
 import stat
 import subprocess
 import sys
-import tempfile
+import threading
+import time
 import unittest
 from unittest import mock
 
 from cheetahpki import _keyfiles
+from temporaire import TemporaryDirectory
 
 WINDOWS = sys.platform == "win32"
 
@@ -27,12 +30,12 @@ def sddl(chemin):
         with open(sortie, encoding="utf-16-le") as f:
             return f.read().splitlines()[1]
     finally:
-        os.unlink(sortie)
+        _keyfiles._retry(os.unlink, sortie)
 
 
 class Dossier(unittest.TestCase):
     def setUp(self):
-        temporaire = tempfile.TemporaryDirectory()
+        temporaire = TemporaryDirectory()
         self.addCleanup(temporaire.cleanup)
         self.dossier = temporaire.name
         self.chemin = os.path.join(self.dossier, "cle.pem")
@@ -95,6 +98,39 @@ class Ecriture(Dossier):
             with self.assertRaises(FileExistsError):
                 ecrire_cle(self.chemin, b"secret")
             self.assertEqual(os.path.getsize(piege), 0)
+
+
+class Reprise(Dossier):
+    """Un antivirus ouvre souvent un fichier dès sa création : Windows refuse alors d'y toucher."""
+
+    @unittest.skipUnless(WINDOWS, "un fichier ouvert se remplace ailleurs que sous Windows")
+    def test_fichier_ouvert_un_instant(self):
+        ecrire_cle(self.chemin, b"ancienne")
+        tenu = open(self.chemin, "rb")
+        fin = threading.Timer(0.15, tenu.close)
+        fin.start()
+        self.addCleanup(fin.join)
+        ecrire_cle(self.chemin, b"nouvelle")
+        self.assertEqual(self.lire(), b"nouvelle")
+        self.assertEqual(os.listdir(self.dossier), ["cle.pem"])
+
+    @unittest.skipUnless(WINDOWS, "un fichier ouvert se remplace ailleurs que sous Windows")
+    def test_fichier_toujours_ouvert(self):
+        """La vraie erreur sort, en moins de deux secondes."""
+        ecrire_cle(self.chemin, b"ancienne")
+        debut = time.monotonic()
+        with open(self.chemin, "rb"), self.assertRaises(PermissionError):
+            ecrire_cle(self.chemin, b"nouvelle")
+        self.assertLess(time.monotonic() - debut, 2)
+        self.assertEqual(self.lire(), b"ancienne")
+
+    def test_autres_erreurs_levees_tout_de_suite(self):
+        for erreur in (PermissionError(errno.EACCES, "droits"), FileNotFoundError("absent"),
+                       OSError(errno.ENOSPC, "plein")):
+            action = mock.Mock(side_effect=erreur)
+            with self.subTest(erreur=erreur), self.assertRaises(type(erreur)):
+                _keyfiles._retry(action)
+            action.assert_called_once()
 
 
 @unittest.skipIf(WINDOWS, "droits POSIX")

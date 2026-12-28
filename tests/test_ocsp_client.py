@@ -1,7 +1,6 @@
 """checkOCSPStatus ne rend un statut que si la réponse est prouvée (RFC 6960 §3.2)."""
 import datetime
 import os
-import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -15,6 +14,7 @@ from cheetahpki import OCSPCheckError, checkOCSPStatus
 from cheetahpki.checkOCSP import _matching_response, _verify_signature
 from repondeur_ocsp import (HEURE, JOUR, Pki, emettre, en_rsa_pss, maintenant, nouvelle_cle,
                             pem, repondeur, reponse)
+from temporaire import TemporaryDirectory
 
 MINUTE = datetime.timedelta(minutes=1)
 
@@ -194,7 +194,7 @@ class ContenuRefuse(Base):
 
     def test_adresse_non_http(self):
         p = self.pki
-        with tempfile.TemporaryDirectory() as dossier:
+        with TemporaryDirectory() as dossier:
             fichier = Path(dossier, "reponse.der")
             fichier.write_bytes(self.signee_par_ca())
             for url in (fichier.as_uri(), "ftp://127.0.0.1/x", "127.0.0.1/ocsp", "http://["):

@@ -11,6 +11,7 @@ from cryptography.hazmat.primitives import serialization
 
 import cheetahpki as pki
 from cheetahpki import pqc
+from temporaire import TemporaryDirectory
 
 SUJET = dict(pseudo="alice", company="ACME", department="", city="", region="",
              country_code="TG", email="", valid_days=10)
@@ -153,7 +154,7 @@ class EnMemoire(Base):
         commun = dict(SUJET, ca_cert_pem=self.ca, ca_private_key_pem=chiffree,
                       ca_key_password=mdp)
         creer, lire = ValueError, pki.PrivateKeyLoadError
-        with tempfile.TemporaryDirectory() as d:
+        with TemporaryDirectory() as d:
             for nom, attendue, fonction in (
                 ("fichiers", creer, lambda: pki.generateKeyPair(
                     "alice", key_directory=d, algorithm="EC", private_key_password=mdp)),
@@ -254,7 +255,7 @@ class ParChemin(Base):
         ici = os.getcwd()
         self.addCleanup(os.chdir, ici)
         for algorithme, cle in (("EC", self.privee), ("RSA", rsa), ("PQC", self.privee_pqc)):
-            with tempfile.TemporaryDirectory() as d:
+            with TemporaryDirectory() as d:
                 os.chdir(d)  # une clé prise pour un dossier peut être créée
                 try:
                     for nom, fonction in self.fonctions(d).items():
@@ -269,7 +270,7 @@ class ParChemin(Base):
 
     def test_fichier_existant_non_cite(self):
         """Le nom vient de l'appelant : il n'est pas repris non plus."""
-        with tempfile.TemporaryDirectory() as d:
+        with TemporaryDirectory() as d:
             nom = "MHcCAQEEIInvente"
             options = dict(algorithm="EC", key_directory=d, private_key_password="mdp")
             pki.generateKeyPair(nom, **options)
@@ -291,7 +292,7 @@ class ParChemin(Base):
             self.assertNotIn("absent-de-test", tout_dire(obtenue.exception))
 
     def test_autres_erreurs_du_systeme_types_inchanges(self):
-        with tempfile.TemporaryDirectory() as d:
+        with TemporaryDirectory() as d:
             attendue = PermissionError if os.name == "nt" else IsADirectoryError
             with self.assertRaises(attendue) as obtenue:
                 pki.parseCsr(d)  # un dossier

@@ -39,6 +39,13 @@ _WINDOWS_SDDL = "D:P(A;;FA;;;OW)(A;;FA;;;SY)(A;;FA;;;BA)"
 # millisecondes en temps normal).
 _LOCK_SECONDS = 10
 
+# Windows : un antivirus ou une indexation ouvre souvent un fichier dès sa création, et
+# empêche de le renommer ou de l'effacer pendant quelques millisecondes. Attentes entre
+# deux essais, 0,8 s en tout ; ensuite la vraie erreur est levée. Codes repris : accès
+# refusé (aussi donné pour un fichier ouvert), fichier ouvert ailleurs, partie verrouillée.
+_RETRY_DELAYS = (0.01, 0.02, 0.05, 0.1, 0.2, 0.4)
+_RETRY_ERRORS = (5, 32, 33)
+
 
 def check_uid(uid) -> str:
     """Retourne `uid` en texte, ou lève `ValueError` s'il peut désigner un chemin."""
@@ -179,9 +186,9 @@ def write_pair(private_path: str, private_data: bytes, public_path: str, public_
                     public_placed or _is_file(public_path, public_id)):
                 try:
                     if saved:
-                        os.replace(saved, public_path)
+                        _retry(os.replace, saved, public_path)
                     else:
-                        os.unlink(public_path)
+                        _retry(os.unlink, public_path)
                 except OSError as exc:
                     saved = None  # ne pas effacer la copie
                     raise OSError(exc.errno, "la nouvelle clé publique est en place mais pas la "
@@ -220,9 +227,9 @@ def _write_temporary(path: str, data: bytes, private: bool) -> str:
 def _place(temporary: str, path: str, overwrite: bool) -> None:
     """Donne à `temporary` le nom `path`, en une seule opération du système."""
     if overwrite:
-        os.replace(temporary, path)
+        _retry(os.replace, temporary, path)
     elif sys.platform == "win32":
-        os.rename(temporary, path)  # échoue si `path` existe
+        _retry(os.rename, temporary, path)  # échoue si `path` existe
     else:
         try:
             os.link(temporary, path)  # échoue si `path` existe ; `rename` l'écraserait
@@ -258,9 +265,21 @@ def _is_file(path: str, identity: os.stat_result) -> bool:
         return False
 
 
+def _retry(action, *args):
+    """`action(*args)`, repris sous Windows si un autre programme tient le fichier ouvert."""
+    for delay in _RETRY_DELAYS:
+        try:
+            return action(*args)
+        except PermissionError as exc:
+            if getattr(exc, "winerror", None) not in _RETRY_ERRORS:
+                raise
+        time.sleep(delay)
+    return action(*args)
+
+
 def _discard(path: str) -> None:
     try:
-        os.unlink(path)
+        _retry(os.unlink, path)
     except OSError:
         pass
 
@@ -303,7 +322,7 @@ def _lock_posix(folder: str):
 def _lock_windows(folder: str):
     """Fichier sans partage, effacé par Windows à sa fermeture. `None` s'il est pris."""
     try:
-        return _create_windows(os.path.join(folder, "cheetahpki.lock"), lock=True)
+        return _retry(_create_windows, os.path.join(folder, "cheetahpki.lock"), True)
     except PermissionError as exc:
         if exc.winerror == 32:  # ouvert par un autre appel
             return None

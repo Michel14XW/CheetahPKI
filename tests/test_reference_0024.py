@@ -7,7 +7,6 @@ Lancer : ``python -m unittest discover -s tests`` ou ``python -m pytest tests/``
 import datetime
 import hashlib
 import os
-import tempfile
 import unittest
 
 from cryptography import x509
@@ -17,6 +16,7 @@ from cryptography.x509 import ocsp
 import cheetahpki
 from cheetahpki import pqc
 from repondeur_ocsp import Pki, maintenant, HEURE, pem, repondeur, reponse
+from temporaire import TemporaryDirectory
 
 MDP = "mot-de-passe-de-test"
 
@@ -72,7 +72,7 @@ class ReferenceCles(unittest.TestCase):
 
     def test_fichiers_sans_mot_de_passe(self):
         for algo, options in self.ALGOS:
-            with self.subTest(algo=algo), tempfile.TemporaryDirectory() as racine:
+            with self.subTest(algo=algo), TemporaryDirectory() as racine:
                 dossier = os.path.join(racine, "a", "cles")
                 priv, pub = cheetahpki.generateKeyPair(
                     "alice.b-1_x@test", key_directory=dossier, algorithm=algo, **options)
@@ -91,7 +91,7 @@ class ReferenceCles(unittest.TestCase):
                     serialization.PublicFormat.SubjectPublicKeyInfo))
 
     def test_relancer_avec_le_meme_uid_remplace_la_paire(self):
-        with tempfile.TemporaryDirectory() as dossier:
+        with TemporaryDirectory() as dossier:
             contenus = []
             for _ in range(2):
                 priv, pub = cheetahpki.generateKeyPair("bob", key_directory=dossier,
@@ -135,7 +135,7 @@ class ReferenceCles(unittest.TestCase):
 class ReferenceDemandeEtCRL(unittest.TestCase):
     def test_demande_generee_puis_lue(self):
         for algo in ("RSA", "EC", "Ed25519", "Ed448"):
-            with self.subTest(algo=algo), tempfile.TemporaryDirectory() as dossier:
+            with self.subTest(algo=algo), TemporaryDirectory() as dossier:
                 priv, _ = cheetahpki.generateKeyPairBytes(algorithm=algo, key_size=2048)
                 cle = serialization.load_pem_private_key(priv, None)
                 csr = cheetahpki.generateCsr(cle, "TG", "Maritime", "Lomé", "ACME",
@@ -150,7 +150,7 @@ class ReferenceDemandeEtCRL(unittest.TestCase):
                     ("www.acme.test", "ACME", "Lomé", "TG", ["acme.test"]))
 
     def test_crl_puis_revocation_cumulee(self):
-        with tempfile.TemporaryDirectory() as d:
+        with TemporaryDirectory() as d:
             # CA dont la clé est protégée : elle doit rester utilisable telle quelle.
             priv, _ = cheetahpki.generateKeyPairBytes(
                 algorithm="RSA", key_size=2048, private_key_password=MDP)

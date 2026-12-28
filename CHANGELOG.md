@@ -53,6 +53,9 @@ fonctions post-quantiques en production sans `liboqs`.
   qui cherche un texte précis dans le message, ou lit `filename`, doit être adapté.
 - Un mot de passe avec un caractère invalide en UTF-8 lève `ValueError` à la création et
   `PrivateKeyLoadError` à la lecture. L'erreur contenait le mot de passe en entier.
+- Windows : un antivirus ou une indexation qui ouvre un fichier dès sa création faisait
+  échouer l'écriture (`WinError 32`). Renommer et effacer sont repris pendant 0,8 s au
+  plus, puis la vraie erreur est levée.
 - Une clé post-quantique en PEM sur une seule ligne est lue, comme les autres clés.
 - **Ancienne clé perdue** : `generateKeyPair` prépare les deux fichiers à côté avant de
   toucher aux anciens. Si l'écriture échoue (disque plein, fichier tenu ouvert par un

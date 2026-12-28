@@ -4,7 +4,6 @@ import os
 import stat
 import subprocess
 import sys
-import tempfile
 import threading
 import unittest
 import warnings
@@ -17,6 +16,7 @@ from cryptography.hazmat.primitives import serialization
 
 from cheetahpki import _keyfiles
 from cheetahpki import KeyPairResult, PQCKeyPairResult, generateKeyPair, generateKeyPairBytesEx
+from temporaire import TemporaryDirectory
 
 MDP = "mot-de-passe-de-test"
 
@@ -57,7 +57,7 @@ class Etapes:
 
 class FichiersDeCles(unittest.TestCase):
     def setUp(self):
-        temporaire = tempfile.TemporaryDirectory()
+        temporaire = TemporaryDirectory()
         self.addCleanup(temporaire.cleanup)
         self.racine = temporaire.name
         self.dossier = os.path.join(self.racine, "cles")
@@ -112,7 +112,7 @@ class FichiersDeCles(unittest.TestCase):
                 with self.assertRaisesRegex(cheetahpki.KeySaveError, "existe déjà"):
                     self.generer()
                 self.assertEqual(self.contenu(), {nom: b"existante"})
-                os.unlink(os.path.join(self.dossier, nom))
+                _keyfiles._retry(os.unlink, os.path.join(self.dossier, nom))
 
     @unittest.skipUnless(sys.platform == "win32", "noms sans casse : Windows")
     def test_meme_nom_a_la_casse_pres(self):
@@ -136,7 +136,7 @@ class FichiersDeCles(unittest.TestCase):
         for remplacer in (False, True):
             for etape in range(40):
                 for nom in os.listdir(self.dossier) if os.path.exists(self.dossier) else ():
-                    os.unlink(os.path.join(self.dossier, nom))
+                    _keyfiles._retry(os.unlink, os.path.join(self.dossier, nom))
                 if remplacer:
                     self.generer()
                 avant = self.contenu() if remplacer else {}
@@ -171,7 +171,7 @@ class FichiersDeCles(unittest.TestCase):
 
     def test_ctrl_c_a_n_importe_quelle_etape(self):
         def panne(operation, *args, **kwargs):
-            resultat = operation(*args, **kwargs)
+            resultat = _keyfiles._retry(lambda: operation(*args, **kwargs))
             if isinstance(resultat, int):  # descripteur perdu, fermé à la fin du programme
                 os.close(resultat)
             raise KeyboardInterrupt
@@ -190,7 +190,7 @@ class FichiersDeCles(unittest.TestCase):
             "from test_fichiers_de_cles import Etapes\n"
             "import cheetahpki\n"
             "def panne(operation, *args, **kwargs):\n"
-            "    operation(*args, **kwargs)\n"
+            "    cheetahpki._keyfiles._retry(lambda: operation(*args, **kwargs))\n"
             "    os._exit(9)\n"
             "with Etapes(int(sys.argv[2]), panne):\n"
             "    cheetahpki.generateKeyPair('alice', key_directory=sys.argv[1], algorithm='EC',\n"

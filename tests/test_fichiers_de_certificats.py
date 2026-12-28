@@ -1,7 +1,6 @@
 """Certificats écrits sur disque : nom tiré de `pseudo` sans chemin, rien d'écrasé."""
 import errno
 import os
-import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -9,6 +8,7 @@ from unittest import mock
 from cryptography import x509
 
 import cheetahpki as pki
+from temporaire import TemporaryDirectory
 
 SUJET = dict(company="ACME", department="", city="", region="", country_code="TG",
              email="", valid_days=10)
@@ -18,7 +18,7 @@ RACINE = dict(pseudo="Racine", company="ACME", city="", region="", country_code=
 
 class CRL(unittest.TestCase):
     def setUp(self):
-        temporaire = tempfile.TemporaryDirectory()
+        temporaire = TemporaryDirectory()
         self.addCleanup(temporaire.cleanup)
         self.racine = Path(temporaire.name)
         privee = pki.generateKeyPairBytes(algorithm="EC")[0]
@@ -67,7 +67,7 @@ class CRL(unittest.TestCase):
 
 class Certificats(unittest.TestCase):
     def setUp(self):
-        temporaire = tempfile.TemporaryDirectory()
+        temporaire = TemporaryDirectory()
         self.addCleanup(temporaire.cleanup)
         self.racine = Path(temporaire.name)
         self.sortie = self.racine / "certificats"
