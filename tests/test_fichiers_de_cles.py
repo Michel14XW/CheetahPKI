@@ -169,6 +169,26 @@ class FichiersDeCles(unittest.TestCase):
                 self.assertIsInstance(erreur, cheetahpki.KeySaveError)
                 self.assertEqual(self.contenu(), avant)
 
+    def test_remise_en_place_impossible(self):
+        """Rare : l'ancienne clé publique ne revient pas. L'erreur le dit, rien n'est perdu."""
+        self.generer()
+        avant = self.contenu()
+        vrai, appels = os.replace, []
+
+        def une_seule_fois(*args):
+            appels.append(args)
+            if len(appels) > 1:
+                raise OSError(errno.EIO, "disque en panne")
+            vrai(*args)
+
+        with mock.patch.object(_keyfiles.os, "replace", une_seule_fois), \
+                self.assertRaisesRegex(cheetahpki.KeySaveError, "recalculer la clé publique"):
+            self.generer(overwrite=True)
+        apres = self.contenu()
+        self.assertEqual(apres.pop("alice_private_key.pem"), avant["alice_private_key.pem"])
+        apres.pop("alice_public_key.pem")
+        self.assertEqual(list(apres.values()), [avant["alice_public_key.pem"]])  # copie gardée
+
     def test_ctrl_c_a_n_importe_quelle_etape(self):
         def panne(operation, *args, **kwargs):
             resultat = _keyfiles._retry(lambda: operation(*args, **kwargs))
