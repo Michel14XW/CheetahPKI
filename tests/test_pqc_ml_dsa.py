@@ -458,6 +458,17 @@ class AnciennesCles(unittest.TestCase):
                 with self.assertRaisesRegex(UnsupportedAlgorithmError, "créée par liboqs"):
                     pqc.PQCSigner(nom).sign(b"m", b"k" * taille)
 
+    def test_cle_slh_dsa_ancien_et_nouveau_format(self):
+        for nom, infos in pki.PQC_ALGORITHMS.items():
+            if infos["family"] == "SLH-DSA":
+                secrete = os.urandom(2 * infos["public_key_size"])
+                ancienne = ancienne_cle_privee(nom, len(secrete))
+                nouvelle = pqc_installe._pkcs8_pem(nom, secrete)
+                with self.subTest(algorithme=nom):
+                    self.assertEqual(pki.load_pqc_private_key_pem(ancienne),
+                                     (nom, b"k" * len(secrete)))
+                    self.assertEqual(pki.load_pqc_private_key_pem(nouvelle), (nom, secrete))
+
     def test_longueur_de_la_cle_privee(self):
         for taille in (0, 31, 33, 4031, 4896):
             with self.subTest(taille=taille), \

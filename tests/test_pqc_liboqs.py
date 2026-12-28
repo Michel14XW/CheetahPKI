@@ -114,6 +114,29 @@ class VraieLiboqs(unittest.TestCase):
                     for lu in map(x509.load_pem_x509_certificate, (ca, cert)):
                         cle.verify(lu.signature, lu.tbs_certificate_bytes)
 
+    @unittest.skipUnless(version_openssl() >= (3, 5), "OpenSSL 3.5 ou plus : SLH-DSA")
+    def test_cles_slh_dsa_echangees_avec_openssl(self):
+        for nom in self.algorithmes:
+            if not nom.startswith("SLH-DSA"):
+                continue
+            with self.subTest(algorithme=nom), TemporaryDirectory() as dossier:
+                cle = pki.generateKeyPairPQC(nom)
+                Path(dossier, "cle.pem").write_bytes(cle.private_key_pem)
+                lue = subprocess.run(["openssl", "pkey", "-in", "cle.pem", "-pubout"],
+                                     cwd=dossier, capture_output=True)
+                self.assertEqual(lue.stdout.split(), cle.public_key_pem.split(), lue.stderr)
+                subprocess.run(["openssl", "genpkey", "-algorithm", nom, "-out", "autre.pem"],
+                               cwd=dossier, check=True, capture_output=True)
+                lu, secrete = pki.load_pqc_private_key_pem(
+                    Path(dossier, "autre.pem").read_bytes())
+                publique = subprocess.run(
+                    ["openssl", "pkey", "-in", "autre.pem", "-pubout"], cwd=dossier,
+                    check=True, capture_output=True).stdout
+                self.assertEqual(lu, nom)
+                self.assertTrue(PQCSigner(nom).verify(
+                    b"m", PQCSigner(nom).sign(b"m", secrete),
+                    pki.load_pqc_public_key_pem(publique)[1]))
+
     def test_cle_privee_tronquee(self):
         for nom in ("Falcon-512", "SLH-DSA-SHA2-128f"):
             secrete = pki.generateKeyPairPQC(nom).raw_secret_key

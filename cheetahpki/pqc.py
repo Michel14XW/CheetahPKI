@@ -642,16 +642,17 @@ def _spki_der(algorithm: str, raw_public_key: bytes) -> bytes:
 def _pkcs8_pem(algorithm: str, raw_secret_key: bytes) -> bytes:
     """Clé privée en clair, `PRIVATE KEY` (PKCS#8).
 
-    ML-DSA : la graine seule (RFC 9881), écrite par `cryptography` et lue par OpenSSL.
-    Falcon et SLH-DSA : la clé de liboqs dans un OCTET STRING.
+    ML-DSA : la graine seule (RFC 9881), écrite par `cryptography`. SLH-DSA : la clé brute
+    (RFC 9909). OpenSSL lit les deux. Falcon, sans norme : la clé dans un OCTET STRING.
     """
     if algorithm in _MLDSA:
         return _MLDSA[algorithm][0].from_seed_bytes(raw_secret_key).private_bytes(
             serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
             serialization.NoEncryption())
-    oid = PQC_ALGORITHMS[algorithm]["oid"]
+    meta = PQC_ALGORITHMS[algorithm]
+    inner = raw_secret_key if meta["family"] == "SLH-DSA" else _der_octet(raw_secret_key)
     return _b64_pem(_PQC_PRIV_LABEL, _der_seq(
-        _der_int(0), _algid(oid), _der_octet(_der_octet(raw_secret_key))))
+        _der_int(0), _algid(meta["oid"]), _der_octet(inner)))
 
 
 def _encrypt_secret_pem(algorithm: str, raw_secret_key: bytes, password: str) -> bytes:
@@ -744,6 +745,10 @@ def load_pqc_private_key_pem(pem: bytes, password: Optional[str] = None) -> Tupl
         _, oid_bytes, _ = _read_tlv(algid)
         _, priv_octet, _ = _read_tlv(body, after)  # OCTET STRING privateKey
         algorithm = _algorithm_for_oid(_decode_oid(oid_bytes))
+        meta = PQC_ALGORITHMS[algorithm]
+        # Clé SLH-DSA : deux fois la clé publique. Jusqu'en 0.0.25, dans un OCTET STRING.
+        if meta["family"] == "SLH-DSA" and len(priv_octet) == 2 * meta["public_key_size"]:
+            return algorithm, priv_octet
         tag, raw_sec, _ = _read_tlv(priv_octet)   # OCTET STRING, ou graine ML-DSA [0]
         if algorithm in _MLDSA and tag == 0x30:   # graine puis forme développée (OpenSSL)
             _, raw_sec, _ = _read_tlv(raw_sec)
