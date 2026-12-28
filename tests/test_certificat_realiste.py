@@ -4,6 +4,7 @@ Noms DNS, IP, e-mail, accents, adresses OCSP et CRL : un certificat de test sans
 avait laissé passer une panne de `getCertificateInfo`.
 """
 import datetime
+import hashlib
 import unittest
 from pathlib import Path
 
@@ -11,6 +12,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 
 import cheetahpki as pki
+from cheetahpki import pqc
 from temporaire import TemporaryDirectory
 
 DNS, IPS = ["www.exemple.test", "*.exemple.test"], ["192.0.2.7", "2001:db8::7"]
@@ -135,6 +137,54 @@ class CertificatRealiste(unittest.TestCase):
                                 (None, False)):
             with self.subTest(adresse=adresse):
                 self.assertIs(bool(pki.is_valid_email(adresse)), valide)
+
+
+class AlgorithmeQueCryptographyNeLitPas(unittest.TestCase):
+    def certificat(self, publique):
+        cle_ca, _ = paire("EC")
+        ca = pki.createSelfSignedRootCertFromBytes(
+            pseudo="CA", company="ACME", city="", region="", country_code="TG", email="",
+            valid_days=9, private_key_pem=cle_ca)
+        return pki.createSignedCertHybrid(
+            publique, pseudo="site", company="ACME", department="", city="", region="",
+            country_code="TG", email=EMAIL, valid_days=9, ca_private_key_pem=cle_ca,
+            ca_cert_pem=ca, alt_names=DNS, ip_addresses=IPS)
+
+    def test_certificat_et_empreinte(self):
+        with TemporaryDirectory() as dossier:
+            for nom, infos in pki.PQC_ALGORITHMS.items():
+                der = pqc._spki_der(nom, bytes(infos["public_key_size"]))
+                publique = pqc._b64_pem("PUBLIC KEY", der)
+                cert = Path(dossier, "cert.pem")
+                cert.write_bytes(self.certificat(publique))
+                with self.subTest(algorithme=nom):
+                    lu = pki.getCertificateInfo(str(cert))
+                    self.assertEqual((lu["key_algorithm"], lu["key_size_or_curve"]), (nom, nom))
+                    self.assertEqual(lu["san"], {"dns": DNS, "ip": IPS, "email": [EMAIL]})
+                    empreinte = hashlib.sha256(der).hexdigest().upper()
+                    self.assertEqual(
+                        lu["public_key_fingerprint_sha256"].replace(":", ""), empreinte)
+                    self.assertEqual(pki.getPublicKeyFingerprintFromBytes(publique),
+                                     lu["public_key_fingerprint_sha256"])
+
+    def test_oid_inconnu(self):
+        """Clé et signature d'un algorithme que personne ne connaît : le reste est lu."""
+        nom = "SLH-DSA-SHA2-128f"
+        der = pqc._spki_der(nom, bytes(32))
+        _, cert = pqc._pem_to_der(self.certificat(pqc._b64_pem("PUBLIC KEY", der)), "CERTIFICATE")
+        ecdsa = pqc._der_oid("1.2.840.10045.4.3.2")
+        inconnus = {pqc._der_oid(pki.PQC_ALGORITHMS[nom]["oid"]): b"\x06\x09\x60\x86\x48\x01"
+                    b"\x65\x03\x04\x03\x7e", ecdsa: b"\x06\x08\x2a\x86\x48\xce\x3d\x04\x03\x7e"}
+        for avant, apres in inconnus.items():
+            self.assertIn(avant, cert)
+            cert = cert.replace(avant, apres)
+        with TemporaryDirectory() as dossier:
+            chemin = Path(dossier, "cert.pem")
+            chemin.write_bytes(pqc._b64_pem("CERTIFICATE", cert))
+            lu = pki.getCertificateInfo(str(chemin))
+        self.assertEqual((lu["key_algorithm"], lu["key_size_or_curve"], lu["signature_algorithm"]),
+                         ("2.16.840.1.101.3.4.3.126", "", "1.2.840.10045.4.3.126"))
+        self.assertEqual((lu["common_name"], lu["san"]["dns"]), ("site", DNS))
 
 
 if __name__ == "__main__":

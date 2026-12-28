@@ -1,7 +1,7 @@
 from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives import serialization
 
-from ._load import load_certificate, load_public_key, read_file
+from ._load import load_certificate, read_file
+from .pqc import spki_from_any_pem
 
 
 def _format_fingerprint(digest: bytes) -> str:
@@ -19,11 +19,7 @@ def getPublicKeyFingerprintFromBytes(public_key_pem: bytes) -> str:
     Returns:
         str: Empreinte SHA-256 au format hex-majuscules séparé par ":".
     """
-    public_key = load_public_key(public_key_pem, "Clé publique")
-    public_key_der = public_key.public_bytes(
-        encoding=serialization.Encoding.DER,
-        format=serialization.PublicFormat.SubjectPublicKeyInfo,
-    )
+    public_key_der = spki_from_any_pem(public_key_pem)  # SLH-DSA et Falcon compris
     digest = hashes.Hash(hashes.SHA256())
     digest.update(public_key_der)
     return _format_fingerprint(digest.finalize())

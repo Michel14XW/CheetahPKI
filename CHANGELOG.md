@@ -57,6 +57,10 @@ Ferme les quatre défauts post-quantiques annoncés dans la 0.0.25. Guide : « P
   commun. Ils rendent `""`.
 - `generateCsr` levait `ValueError` sans `alt_names` ni `ip_addresses`, pourtant facultatifs.
 - `parseCsr` rend l'e-mail placé dans les noms alternatifs, si le sujet n'en a pas.
+- `getCertificateInfo` et `getPublicKeyFingerprint` plantaient sur une clé SLH-DSA ou Falcon.
+  `getCertificateInfo` lit aussi le reste du certificat si l'algorithme est inconnu :
+  `key_algorithm` et `signature_algorithm` donnent alors son nom, à défaut son OID, au lieu
+  de `"UNKNOWN"` et `"Unknown OID"`.
 - Mauvais mot de passe : une fois sur 256, l'erreur disait « contenu illisible ». Elle dit
   toujours « mot de passe incorrect ou clé abîmée ». Une telle clé n'a jamais été acceptée.
 - `parseCsr` rendait les adresses IP sous la forme `<IPAddress(value=10.0.0.5)>`. Il rend

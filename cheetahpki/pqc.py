@@ -815,7 +815,7 @@ def is_clear_mldsa_key(pem) -> bool:
     try:
         body = _read_tlv(_pem_to_der(pem, _PQC_PRIV_LABEL)[1])[1]
         algid = _read_tlv(body, _read_tlv(body)[2])[1]
-        return _OID_INDEX.get(_decode_oid(_read_tlv(algid)[1])) in _MLDSA
+        return PQC_OIDS.get(_decode_oid(_read_tlv(algid)[1])) in _MLDSA
     except Exception:
         return False
 
@@ -880,12 +880,12 @@ def _decode_oid(oid_bytes: bytes) -> str:
     return ".".join(str(p) for p in parts)
 
 
-_OID_INDEX = {meta["oid"]: name for name, meta in PQC_ALGORITHMS.items()}
+PQC_OIDS = {meta["oid"]: name for name, meta in PQC_ALGORITHMS.items()}
 
 
 def _algorithm_for_oid(oid: str) -> str:
     try:
-        return _OID_INDEX[oid]
+        return PQC_OIDS[oid]
     except KeyError:
         raise UnsupportedAlgorithmError(f"OID PQC inconnu : {oid}")
 
@@ -1069,7 +1069,7 @@ def _extension_der(oid: str, critical: bool, value_der: bytes) -> bytes:
     return _der_seq(body)
 
 
-def _spki_from_any_pem(public_key_pem: bytes) -> bytes:
+def spki_from_any_pem(public_key_pem: bytes) -> bytes:
     """Retourne le SubjectPublicKeyInfo DER à partir d'un PEM PQC ou classique.
 
     - PEM PQC -> longueur de la clé vérifiée, puis encodé à nouveau.
@@ -1221,7 +1221,7 @@ _ED25519_OID = "1.3.101.112"
 _ED448_OID = "1.3.101.113"
 
 
-def _spki_of_certificate(certificate) -> bytes:
+def spki_of_certificate(certificate) -> bytes:
     """Clé publique d'un certificat (SPKI DER), même d'un type que `cryptography` ne lit pas."""
     tbs, after = _read_tlv(certificate.tbs_certificate_bytes)[1], 0
     if tbs[0] == 0xA0:  # version
@@ -1272,7 +1272,7 @@ def _ca_signer_and_algid(ca_private_key_pem, ca_key_password, signature_hash, ca
 
         def sign(tbs):
             signature = signer.sign(tbs, raw_secret)
-            _check_ca_signature(signer, tbs, signature, _spki_of_certificate(ca_cert))
+            _check_ca_signature(signer, tbs, signature, spki_of_certificate(ca_cert))
             return signature
         return sign, _algid(signer.oid), alg
 
@@ -1376,9 +1376,9 @@ def createSignedCertHybrid(
     issuer_name = ca_cert.subject.public_bytes()  # Name DER de l'émetteur
 
     # Le SKI du certificat de la CA ; à défaut, calculé depuis sa clé publique.
-    ca_ski = ca_key_identifier(ca_cert) or _ski_from_spki(_spki_of_certificate(ca_cert))
+    ca_ski = ca_key_identifier(ca_cert) or _ski_from_spki(spki_of_certificate(ca_cert))
 
-    subject_spki = _spki_from_any_pem(subject_public_key_pem)
+    subject_spki = spki_from_any_pem(subject_public_key_pem)
     serial = serial_number if serial_number is not None else int.from_bytes(os.urandom(8), "big") | 1
     valid_from = datetime.datetime.now(datetime.timezone.utc)
     valid_to = valid_from + datetime.timedelta(days=valid_days)
@@ -1491,8 +1491,8 @@ def createSignedCertPQC(
         )
 
     # SPKI du sujet + de la CA
-    subject_spki = _spki_from_any_pem(subject_public_key_pem)
-    ca_spki = _spki_from_any_pem(ca_public_key_pem) if ca_public_key_pem else None
+    subject_spki = spki_from_any_pem(subject_public_key_pem)
+    ca_spki = spki_from_any_pem(ca_public_key_pem) if ca_public_key_pem else None
 
     # ── Champs du TBSCertificate ─────────────────────────────────────────────
     serial = serial_number if serial_number is not None else int.from_bytes(os.urandom(8), "big") | 1
