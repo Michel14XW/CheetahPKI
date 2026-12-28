@@ -429,6 +429,38 @@ class EchangesAvecOpenssl(unittest.TestCase):
                             pki.load_pqc_public_key_pem(publique)[1]))
 
 
+    def test_cle_par_defaut_d_openssl_avec_les_fonctions_ordinaires(self):
+        """Graine et forme développée : ce qu'écrit `openssl genpkey` sans option."""
+        for nom in ML_DSA:
+            with self.subTest(algorithme=nom):
+                self.openssl("genpkey", "-algorithm", nom, "-out", "cle.pem")
+                privee = (self.dossier / "cle.pem").read_bytes()
+                publique = self.openssl("pkey", "-in", "cle.pem", "-pubout")
+                ca = pki.createSelfSignedRootCertFromBytes(private_key_pem=privee, **RACINE)
+                (self.dossier / "ca.pem").write_bytes(ca)
+                (self.dossier / "cert.pem").write_bytes(pki.createSignedCertFromBytes(
+                    publique, **SUJET, ca_private_key_pem=privee, ca_cert_pem=ca))
+                pki.generateCRL(str(self.dossier / "ca.pem"), str(self.dossier / "cle.pem"), [],
+                                crl_number=1, output_folder=str(self.dossier),
+                                output_filename="crl.pem")
+                self.openssl("verify", "-x509_strict", "-crl_check", "-CRLfile", "crl.pem",
+                             "-CAfile", "ca.pem", "cert.pem")
+
+    def test_cle_openssl_chiffree_a_convertir(self):
+        """La commande de conversion donnée dans le README."""
+        self.openssl("genpkey", "-algorithm", "ML-DSA-65", "-aes-256-cbc", "-pass",
+                     f"pass:{MDP}", "-out", "cle.pem")
+        with self.assertRaises(PrivateKeyLoadError):
+            pki.load_pqc_private_key_pem((self.dossier / "cle.pem").read_bytes(), MDP)
+        self.openssl("pkcs8", "-topk8", "-v2", "aes-256-cbc", "-iter", "600000", "-provparam",
+                     "ml-dsa.output_formats=seed-only", "-in", "cle.pem", "-passin",
+                     f"pass:{MDP}", "-passout", f"pass:{MDP}", "-out", "convertie.pem")
+        convertie = (self.dossier / "convertie.pem").read_bytes()
+        self.assertEqual(pki.load_pqc_private_key_pem(convertie, MDP)[0], "ML-DSA-65")
+        self.assertTrue(pki.createSelfSignedRootCertFromBytes(
+            private_key_pem=convertie, key_password=MDP, **RACINE))
+
+
 class AnciennesCles(unittest.TestCase):
     """Clés écrites jusqu'en 0.0.25. Tailles réelles, contenu inventé."""
 

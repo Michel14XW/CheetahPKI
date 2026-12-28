@@ -89,19 +89,26 @@ def load(loader, data, label: str, error=None):
 
 
 def load_private_key(pem: bytes, password, label: str, error=None):
-    if isinstance(pem, bytes) and b"-----BEGIN PQC ENCRYPTED PRIVATE KEY-----" in pem:
-        from .pqc import load_mldsa_private_key  # ici : `pqc` importe ce module
-
-        try:
-            return load_mldsa_private_key(pem, password)
-        except PrivateKeyLoadError as exc:  # texte fixe, rien du PEM reçu
-            failure = (error or ValueError)(f"{label} : {exc}")
-        raise failure
+    from .pqc import is_clear_mldsa_key, load_mldsa_private_key  # ici : `pqc` importe ce module
 
     def loader(data):
         return serialization.load_pem_private_key(
             data, password=password.encode() if password else None)
-    return load(loader, pem, label, error)
+
+    if not (isinstance(pem, bytes) and b"-----BEGIN PQC ENCRYPTED PRIVATE KEY-----" in pem):
+        try:
+            return load(loader, pem, label, error)
+        except Exception as exc:
+            failure = exc
+        # `cryptography` ne lit une clé ML-DSA que si elle contient la graine seule. OpenSSL
+        # écrit par défaut la graine et la forme développée.
+        if password or not is_clear_mldsa_key(pem):
+            raise failure
+    try:
+        return load_mldsa_private_key(pem, password)
+    except PrivateKeyLoadError as exc:  # texte fixe, rien du PEM reçu
+        failure = (error or ValueError)(f"{label} : {exc}")
+    raise failure
 
 
 def load_public_key(pem: bytes, label: str, error=None):

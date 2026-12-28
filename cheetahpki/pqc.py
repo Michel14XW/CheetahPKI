@@ -810,6 +810,16 @@ def _mldsa_secret(key) -> Optional[Tuple[str, bytes]]:
     return None
 
 
+def is_clear_mldsa_key(pem) -> bool:
+    """`pem` est une clé `PRIVATE KEY` en clair, d'algorithme ML-DSA, bien formée ou non."""
+    try:
+        body = _read_tlv(_pem_to_der(pem, _PQC_PRIV_LABEL)[1])[1]
+        algid = _read_tlv(body, _read_tlv(body)[2])[1]
+        return _OID_INDEX.get(_decode_oid(_read_tlv(algid)[1])) in _MLDSA
+    except Exception:
+        return False
+
+
 def load_mldsa_private_key(pem: bytes, password: Optional[str]):
     """Clé ML-DSA de `cryptography`, pour les fonctions qui servent aux clés classiques."""
     algorithm, raw_secret = load_pqc_private_key_pem(pem, password)

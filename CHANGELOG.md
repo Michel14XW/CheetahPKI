@@ -57,8 +57,9 @@ Ferme les quatre défauts post-quantiques annoncés dans la 0.0.25. Guide : « P
   `createSignedInterCert`, `createSignedCert`, leurs variantes en mémoire, `generateCsr`
   et `generateCRL`, avec ou sans mot de passe. `getCertificateInfo` donne le nom de
   l'algorithme. Une réponse OCSP signée en ML-DSA reste refusée.
-- Lecture des clés privées ML-DSA et SLH-DSA écrites par OpenSSL. Avec mot de passe :
-  ML-DSA seulement, si le fichier contient la graine seule.
+- Lecture des clés privées écrites en clair par OpenSSL : ML-DSA par toutes les fonctions,
+  SLH-DSA par les fonctions post-quantiques. Avec mot de passe : ML-DSA seulement, si le
+  fichier contient la graine seule. Le `README.md` donne la commande de conversion.
 - `PQC_ALGORITHMS` : `public_key_size`, en octets.
 - CI : tests avec la vraie liboqs 0.17.0, sur les 11 algorithmes, et vérification des
   certificats ML-DSA et SLH-DSA par OpenSSL 3.5 ou plus.

@@ -729,9 +729,14 @@ standard = mldsa.MLDSA65PrivateKey.from_seed_bytes(graine).private_bytes(
     serialization.BestAvailableEncryption(b"motdepasse"))
 ```
 
-CheetahPKI relit ce format, et les clés ML-DSA écrites en clair par OpenSSL. Une clé
-chiffrée par OpenSSL n'est lue que si elle contient la graine seule
-(`-provparam ml-dsa.output_formats=seed-only`).
+CheetahPKI relit ce format, et les clés ML-DSA écrites en clair par `openssl genpkey`.
+Une clé ML-DSA **chiffrée** par OpenSSL est refusée (« contenu illisible ») : OpenSSL y met
+aussi la forme développée, que `cryptography` ne lit pas. La convertir d'abord :
+
+```bash
+openssl pkcs8 -topk8 -v2 aes-256-cbc -iter 600000 \
+  -provparam ml-dsa.output_formats=seed-only -in ancienne.pem -out nouvelle.pem
+```
 
 ### CA en ML-DSA avec les fonctions ordinaires
 
