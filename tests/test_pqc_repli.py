@@ -100,6 +100,20 @@ class ImportSansEffet(unittest.TestCase):
             self.executer(code, "get_enabled_sig_mechanisms = lambda: ['ML-DSA-65']"),
             (["True", "liboqs", "ML-DSA-65"], True))
 
+    def test_memes_dossiers_que_liboqs_python(self):
+        """Chercher ailleurs que lui laisserait croire que la bibliothèque est là."""
+        ici, maison = Path.cwd(), Path.home() / "_oqs"
+        for valeur, racine in ((None, maison), ("", ici), (str(ici / "x"), ici / "x")):
+            env = {} if valeur is None else {"OQS_INSTALL_PATH": valeur}
+            with self.subTest(valeur=valeur), mock.patch.dict(os.environ, env), \
+                    mock.patch("ctypes.util.find_library", return_value=None), \
+                    mock.patch("ctypes.CDLL", side_effect=OSError) as charger:
+                if valeur is None:
+                    os.environ.pop("OQS_INSTALL_PATH", None)
+                self.assertFalse(pqc_installe._liboqs_library_found())
+                self.assertEqual({Path(appel.args[0]).parent.parent
+                                  for appel in charger.call_args_list}, {racine})
+
     def test_nom_inconnu(self):
         for module in (pki, pqc_installe):
             with self.assertRaises(AttributeError):

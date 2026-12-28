@@ -268,7 +268,8 @@ def _oqs():
 
 def _liboqs_library_found() -> bool:
     """Essaie de charger la bibliothèque C aux endroits où liboqs-python la cherche."""
-    root = os.environ.get("OQS_INSTALL_PATH") or pathlib.Path.home() / "_oqs"
+    # Comme liboqs-python : une variable vide désigne le dossier courant, pas ~/_oqs.
+    root = os.environ.get("OQS_INSTALL_PATH", pathlib.Path.home() / "_oqs")
     root = pathlib.Path(root).absolute()
     if sys.platform == "win32":
         files = (root / "bin" / "oqs.dll", root / "bin" / "liboqs.dll")
