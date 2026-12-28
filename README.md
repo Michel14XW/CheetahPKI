@@ -146,14 +146,9 @@ from cheetahpki import SUPPORTED_PQC_ALGORITHMS, PQC_ALGORITHMS, PQC_BACKEND
 # voir CHANGELOG.md)
 pip install git+https://github.com/Michel14XW/cheetahpki.git@v0.0.24
 
-# Depuis une archive locale
-pip install dist/cheetahpki-0.0.24.tar.gz
-# ou en wheel
-pip install dist/cheetahpki-0.0.24-py3-none-any.whl
-
 # Avec le backend post-quantique de production (liboqs-python ; la bibliothèque
-# C liboqs doit être installée, cf. OQS_INSTALL_PATH)
-pip install "cheetahpki[pqc]"
+# C liboqs doit être installée, cf. OQS_INSTALL_PATH), toujours depuis ce dépôt
+pip install "cheetahpki[pqc] @ git+https://github.com/Michel14XW/cheetahpki.git"
 
 # En mode éditable (dev local) + outils de test
 pip install -e ".[test]"        # ou : pip install -r requirements-dev.txt
