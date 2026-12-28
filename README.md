@@ -678,7 +678,9 @@ normalisation) par le NIST : **ML-DSA** (FIPS 204, ex-Dilithium), **Falcon**
    RECHERCHE / DÉMO uniquement. Vérifier et relire une clé ne demandent pas l'option.
 
 L'option existe sur `generateKeyPairPQC`, `createSignedCertPQC`,
-`createSignedCertHybrid` (CA à clé PQC seulement) et `PQCSigner`.
+`createSignedCertHybrid` et `PQCSigner`. Une clé publique produite par le repli n'est
+certifiée que sans liboqs et avec cette option ; toute clé post-quantique dont la
+longueur n'est pas celle de la norme est refusée.
 
 ```python
 from cheetahpki import PQC_BACKEND, PQC_AVAILABLE, list_pqc_algorithms

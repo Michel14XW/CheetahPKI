@@ -188,6 +188,17 @@ PQC_ALGORITHMS: dict = {
     },
 }
 
+# Longueur en octets de la clé publique brute (FIPS 204 table 2, FIPS 205 table 2,
+# spécification Falcon table 3.3).
+_PUBLIC_KEY_SIZES = {
+    "ML-DSA-44": 1312, "ML-DSA-65": 1952, "ML-DSA-87": 2592,
+    "Falcon-512": 897, "Falcon-1024": 1793,
+}
+_SLH_DSA_PUBLIC_KEY_SIZES = {1: 32, 3: 48, 5: 64}  # par niveau NIST
+for _canon, _meta in PQC_ALGORITHMS.items():
+    _meta["public_key_size"] = (
+        _PUBLIC_KEY_SIZES.get(_canon) or _SLH_DSA_PUBLIC_KEY_SIZES[_meta["nist_level"]])
+
 # Index alias (insensible à la casse) -> nom canonique
 _ALIAS_INDEX: dict = {}
 for _canon, _meta in PQC_ALGORITHMS.items():
@@ -243,6 +254,7 @@ except Exception:  # ImportError, ou erreur de chargement de la lib C
 
 # Algorithmes couverts par l'implémentation native (recherche)
 _NATIVE_SUPPORTED = {"ML-DSA-65"}
+_NATIVE_PUBLIC_KEY_SIZE = 6184  # encodage maison du repli, voir _Dilithium3Native
 
 
 def _oqs_mechanism_for(canonical: str) -> Optional[str]:
@@ -348,8 +360,13 @@ class PQCSigner:
         return self._native.sign(message, secret_key)
 
     def verify(self, message: bytes, signature: bytes, public_key: bytes) -> bool:
-        """Vérifie une signature ; retourne True/False (jamais d'exception)."""
+        """Vérifie une signature ; retourne True/False (jamais d'exception).
+
+        Une clé publique d'une longueur anormale donne False : liboqs-python jusqu'à
+        0.16.0.1 acceptait une signature falsifiée avec une clé trop courte.
+        """
         try:
+            _check_public_key(self.algorithm, public_key, allow_experimental=True)
             if self.backend == "liboqs":
                 with _liboqs.Signature(self._mechanism) as verifier:
                     return bool(verifier.verify(message, signature, public_key))
@@ -535,6 +552,28 @@ def _pem_to_der(pem: bytes, expected_labels) -> Tuple[str, bytes]:
     if match[1] not in expected_labels:
         raise ValueError(f"PEM d'un autre type que {' ou '.join(expected_labels)}")
     return match[1], base64.b64decode("".join(match[2].split()), validate=True)
+
+
+def _check_public_key(algorithm: str, raw_public_key: bytes,
+                      allow_experimental: bool = False) -> None:
+    """Refuse une clé publique qui n'a pas la longueur fixée par la norme.
+
+    Une clé du repli Python porte l'OID officiel de ML-DSA-65 mais aucun autre logiciel ne
+    la lit : elle n'est admise que sans liboqs, avec `allow_experimental`.
+    """
+    size, expected = len(raw_public_key), PQC_ALGORITHMS[algorithm]["public_key_size"]
+    if size == expected:
+        return
+    if algorithm in _NATIVE_SUPPORTED and size == _NATIVE_PUBLIC_KEY_SIZE:
+        if allow_experimental and _oqs_mechanism_for(algorithm) is None:
+            return
+        raise UnsupportedAlgorithmError(
+            f"Clé publique {algorithm} produite par le repli Python : aucun autre logiciel "
+            "ne sait la lire. Pour un essai en laboratoire, sans liboqs seulement : "
+            "allow_experimental=True."
+        )
+    raise PublicKeyLoadError(
+        f"Clé publique {algorithm} de {size} octets, au lieu de {expected}.")
 
 
 def _spki_der(algorithm: str, raw_public_key: bytes) -> bytes:
@@ -876,19 +915,19 @@ def _extension_der(oid: str, critical: bool, value_der: bytes) -> bytes:
     return _der_seq(body)
 
 
-def _spki_from_any_pem(public_key_pem: bytes) -> bytes:
+def _spki_from_any_pem(public_key_pem: bytes, allow_experimental: bool = False) -> bytes:
     """Retourne le SubjectPublicKeyInfo DER à partir d'un PEM PQC ou classique.
 
-    - PEM PQC produit par generateKeyPairPQC -> DER tel quel.
+    - PEM PQC -> longueur de la clé vérifiée, puis encodé à nouveau.
     - PEM classique (RSA/EC/Ed*) -> sérialisé via `cryptography`.
     """
     try:
-        _, der = _pem_to_der(public_key_pem, _PQC_PUB_LABEL)
-        # Vérifie que c'est bien un SPKI PQC connu (sinon laisse passer en classique)
-        algorithm, _raw = load_pqc_public_key_pem(public_key_pem)
-        return der
-    except Exception:
-        pass
+        algorithm, raw_public_key = load_pqc_public_key_pem(public_key_pem)
+    except PublicKeyLoadError:
+        algorithm = None  # pas une clé post-quantique
+    if algorithm is not None:
+        _check_public_key(algorithm, raw_public_key, allow_experimental)
+        return _spki_der(algorithm, raw_public_key)
     # Fallback classique via cryptography
     from cryptography.hazmat.primitives import serialization
     pub = load_public_key(public_key_pem, "Clé publique")
@@ -1119,8 +1158,10 @@ def createSignedCertHybrid(
     d'OID ; ``[]`` = pas d'EKU), ``extra_extensions`` (fusion par OID) et
     ``subject`` (``x509.Name`` repris tel quel, ex. ``csr.subject``).
 
-    ``allow_experimental`` ne sert que pour une CA à clé PQC sans liboqs : voir
-    `PQCSigner`. Une CA classique n'en a pas besoin.
+    La longueur de la clé post-quantique du sujet est vérifiée (`PublicKeyLoadError`).
+
+    ``allow_experimental`` ne sert que sans liboqs, pour une CA à clé PQC ou pour un sujet
+    dont la clé vient du repli Python : voir `PQCSigner`.
     """
     from cryptography import x509
 
@@ -1161,7 +1202,7 @@ def createSignedCertHybrid(
         except Exception:
             ca_ski = None
 
-    subject_spki = _spki_from_any_pem(subject_public_key_pem)
+    subject_spki = _spki_from_any_pem(subject_public_key_pem, allow_experimental)
     serial = serial_number if serial_number is not None else int.from_bytes(os.urandom(8), "big") | 1
     valid_from = datetime.datetime.now(datetime.timezone.utc)
     valid_to = valid_from + datetime.timedelta(days=valid_days)
@@ -1278,8 +1319,9 @@ def createSignedCertPQC(
         )
 
     # SPKI du sujet + de la CA
-    subject_spki = _spki_from_any_pem(subject_public_key_pem)
-    ca_spki = _spki_from_any_pem(ca_public_key_pem) if ca_public_key_pem else None
+    subject_spki = _spki_from_any_pem(subject_public_key_pem, allow_experimental)
+    ca_spki = (_spki_from_any_pem(ca_public_key_pem, allow_experimental)
+               if ca_public_key_pem else None)
 
     # ── Champs du TBSCertificate ─────────────────────────────────────────────
     serial = serial_number if serial_number is not None else int.from_bytes(os.urandom(8), "big") | 1

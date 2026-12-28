@@ -6,8 +6,10 @@ import unittest
 from unittest import mock
 
 from cryptography import x509
+from cryptography.hazmat.primitives import serialization
 
-from cheetahpki import UnsupportedAlgorithmError, pqc as pqc_installe
+import cheetahpki as pki
+from cheetahpki import PublicKeyLoadError, UnsupportedAlgorithmError, pqc as pqc_installe
 
 
 def charger_pqc(oqs):
@@ -34,7 +36,7 @@ def fausse_liboqs():
             return False
 
         def generate_keypair(self):
-            return b"publique"
+            return b"p" * 1952
 
         def export_secret_key(self):
             return b"secrete"
@@ -123,6 +125,74 @@ class SansLiboqs(unittest.TestCase):
             self.pqc.createSignedCertPQC(
                 subject_public_key_pem=self.cle.public_key_pem, **SUJET,
                 ca_private_key_pem=falcon, ca_subject=NOM_CA, allow_experimental=True)
+
+
+class LongueurDeLaClePublique(unittest.TestCase):
+    """Une CA classique certifiait toute clé marquée « ML-DSA-65 », même 14 octets."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.pqc = charger_pqc(None)
+        cls.repli = cls.pqc.generateKeyPairPQC(allow_experimental=True).public_key_pem
+        cls.cle_ca = pki.generateKeyPairBytes(algorithm="EC")[0]
+        cls.ca = pki.createSelfSignedRootCertFromBytes(
+            pseudo="CA", company="ACME", city="", region="", country_code="TG", email="",
+            valid_days=30, private_key_pem=cls.cle_ca)
+
+    def cle(self, algorithme, taille):
+        return self.pqc._b64_pem(
+            "PUBLIC KEY", self.pqc._spki_der(algorithme, b"k" * taille))
+
+    def emettre(self, cle_publique, pqc=None, **options):
+        return (pqc or self.pqc).createSignedCertHybrid(
+            subject_public_key_pem=cle_publique, **SUJET, ca_private_key_pem=self.cle_ca,
+            ca_cert_pem=self.ca, **options)
+
+    def test_longueur_de_la_norme_exigee(self):
+        for algorithme, infos in self.pqc.PQC_ALGORITHMS.items():
+            taille = infos["public_key_size"]
+            with self.subTest(algorithme=algorithme):
+                self.emettre(self.cle(algorithme, taille))
+                for autre in (0, 14, taille - 1, taille + 1):
+                    with self.assertRaisesRegex(PublicKeyLoadError, f"{autre} octets.*{taille}"):
+                        self.emettre(self.cle(algorithme, autre), allow_experimental=True)
+
+    def test_cle_du_repli_refusee_sans_option(self):
+        with self.assertRaisesRegex(UnsupportedAlgorithmError, "repli.*allow_experimental=True"):
+            self.emettre(self.repli)
+        self.emettre(self.repli, allow_experimental=True)
+
+    def test_cle_du_repli_toujours_refusee_avec_liboqs(self):
+        avec = charger_pqc(fausse_liboqs())
+        for option in (False, True):
+            with self.subTest(allow_experimental=option), \
+                    self.assertRaisesRegex(UnsupportedAlgorithmError, "repli"):
+                self.emettre(self.repli, pqc=avec, allow_experimental=option)
+
+    def test_certificat_signe_par_une_ca_post_quantique(self):
+        """Clé du sujet et clé publique de la CA."""
+        ca = self.pqc.generateKeyPairPQC(allow_experimental=True)
+        appel = dict(**SUJET, ca_private_key_pem=ca.private_key_pem, ca_subject=NOM_CA,
+                     allow_experimental=True)
+        courte = self.cle("ML-DSA-65", 14)
+        for cles in (dict(subject_public_key_pem=courte),
+                     dict(subject_public_key_pem=self.repli, ca_public_key_pem=courte)):
+            with self.assertRaisesRegex(PublicKeyLoadError, "14 octets"):
+                self.pqc.createSignedCertPQC(**cles, **appel)
+
+    def test_verification_avec_une_cle_trop_courte(self):
+        """GHSA-w696-4vrr-x6x3 : la fausse liboqs, elle, répond « valide »."""
+        verificateur = charger_pqc(fausse_liboqs()).PQCSigner("ML-DSA-65")
+        self.assertTrue(verificateur.verify(b"m", b"signature", b"k" * 1952))
+        for taille in (0, 14, 1951, 1953, 6184):
+            with self.subTest(taille=taille):
+                self.assertFalse(verificateur.verify(b"m", b"signature", b"k" * taille))
+
+    def test_sujet_classique_inchange(self):
+        publique = pki.generateKeyPairBytes(algorithm="Ed25519")[1]
+        cert = x509.load_pem_x509_certificate(self.emettre(publique))
+        self.assertEqual(cert.public_key().public_bytes(
+            serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo), publique)
 
 
 class AvecLiboqsSimulee(unittest.TestCase):

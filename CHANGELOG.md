@@ -12,9 +12,15 @@ L'historique jusqu'à la 0.0.24 est dans le `README.md`.
   `list_pqc_algorithms()["signature"]` est vide. Rien ne change avec liboqs.
 - `createSignedCertPQC` lève `ValueError` si la clé de la CA n'est pas du type annoncé
   par `ca_algorithm`. Avant, le certificat produit était faux.
+- **Longueur des clés publiques post-quantiques** : `createSignedCertHybrid` et
+  `createSignedCertPQC` lèvent `PublicKeyLoadError` si elle n'est pas celle de la norme.
+  Sans liboqs, une CA classique certifiait 14 octets quelconques comme une clé
+  ML-DSA-65. Une clé du repli Python est refusée (`UnsupportedAlgorithmError`), sauf sans
+  liboqs avec `allow_experimental=True`. `PQCSigner.verify` répond `False`.
 
 ### Ajouts
 - `list_pqc_algorithms()` : clé `experimental`.
+- `PQC_ALGORITHMS` : `public_key_size`, en octets.
 
 ## 0.0.25 (non publiée)
 
