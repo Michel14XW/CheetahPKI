@@ -27,7 +27,7 @@ setup(
         # bibliothèque C liboqs (variable OQS_INSTALL_PATH). Sans lui, le
         # module `pqc` bascule sur le fallback Python natif (ML-DSA-65, R&D).
         "pqc": ["liboqs-python>=0.14"],
-        "test": ["pytest>=8"],
+        "test": ["pytest>=9.0.3"],
     },
     python_requires=">=3.11",
     classifiers=[

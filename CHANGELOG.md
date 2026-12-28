@@ -54,7 +54,8 @@ L'historique jusqu'à la 0.0.24 est dans le `README.md`.
 - `overwrite` sur les quatre fonctions qui écrivent une clé ou un certificat.
 - `UserWarning` quand `generateKeyPair` enregistre une clé sans mot de passe.
 - Tests de référence du comportement de la 0.0.24, avec un répondeur OCSP local.
-- Tests automatiques sur GitHub (Linux et Windows, Python 3.11 à 3.13) et `pip-audit`.
+- Tests automatiques sur GitHub (Linux et Windows, Python 3.11 à 3.13, `cryptography` 50
+  et 51), sur le paquet installé depuis une archive du dépôt, et `pip-audit`.
 - `checkOCSPStatus` : `responder_cert_pem`, `max_age_seconds`, `clock_skew_seconds`.
 
 ### Changements

@@ -29,6 +29,17 @@ class Depot(unittest.TestCase):
                 self.assertEqual(git("check-ignore", "-q", "--no-index", fichier).returncode, 0)
 
 
+class Dependances(unittest.TestCase):
+    def test_memes_bornes_partout(self):
+        """setup.py, requirements.txt et la CI doivent dire la même chose."""
+        lire = lambda f: (RACINE / f).read_text(encoding="utf-8")
+        exigence = re.search(r'install_requires=\["(.+?)"\]', lire("setup.py"))[1]
+        self.assertIn(exigence, lire("requirements.txt").splitlines())
+        minimum, plafond = re.fullmatch(r"cryptography>=([\d.]+),<(\d+)", exigence).groups()
+        ci = lire(".github/workflows/tests.yml")
+        self.assertIn(f'"=={minimum}", ">={int(plafond) - 1},<{plafond}"', ci)
+
+
 class Readme(unittest.TestCase):
     """Le paquet n'est installé que depuis ce dépôt, sans étiquette inventée."""
 
