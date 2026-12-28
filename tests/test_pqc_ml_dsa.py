@@ -1,4 +1,5 @@
 """Post-quantique sans liboqs : ML-DSA par `cryptography`, anciennes clés, imports."""
+import datetime
 import importlib.util
 import os
 import re
@@ -281,6 +282,81 @@ class MlDsaParCryptography(unittest.TestCase):
             pqc.generateKeyPairPQC()
 
 
+class FonctionsOrdinaires(unittest.TestCase):
+    """Une clé ML-DSA sert aussi avec les fonctions faites pour RSA, EC et Ed25519."""
+
+    def chaine(self, nom, mdp=None):
+        """Racine, intermédiaire, certificat final : tout en ML-DSA."""
+        cles = [pki.generateKeyPairPQC(nom, mdp) for _ in range(3)]
+        racine = pki.createSelfSignedRootCertFromBytes(
+            private_key_pem=cles[0].private_key_pem, key_password=mdp, **RACINE)
+        inter = pki.createSignedInterCertFromBytes(
+            cles[1].public_key_pem, **{**SUJET, "pseudo": "Inter"}, ca_cert_pem=racine,
+            ca_private_key_pem=cles[0].private_key_pem, ca_key_password=mdp)
+        final = pki.createSignedCertFromBytes(
+            cles[2].public_key_pem, **SUJET, ca_cert_pem=inter,
+            ca_private_key_pem=cles[1].private_key_pem, ca_key_password=mdp)
+        return cles, (racine, inter, final)
+
+    def crl(self, dossier, cle, ca, revoque, mdp=None):
+        Path(dossier, "cle.pem").write_bytes(cle.private_key_pem)
+        Path(dossier, "ca.pem").write_bytes(ca)
+        serie = x509.load_pem_x509_certificate(revoque).serial_number
+        return pki.generateCRL(
+            str(Path(dossier, "ca.pem")), str(Path(dossier, "cle.pem")),
+            [pki.CRLRevocationEntry(serie, datetime.datetime.now(datetime.timezone.utc))], crl_number=1, ca_key_password=mdp,
+            output_folder=dossier, output_filename="liste")
+
+    def test_chaine_crl_et_demande(self):
+        for nom in ML_DSA:
+            for mdp in (None, MDP):
+                with self.subTest(algorithme=nom, mot_de_passe=bool(mdp)), \
+                        TemporaryDirectory() as dossier:
+                    cles, pems = self.chaine(nom, mdp)
+                    racine, inter, final = map(x509.load_pem_x509_certificate, pems)
+                    for cert, emetteur in ((racine, racine), (inter, racine), (final, inter)):
+                        cert.verify_directly_issued_by(emetteur)
+                    self.crl(dossier, cles[1], pems[1], pems[2], mdp)
+                    liste = next(Path(dossier).glob("liste*")).read_bytes()
+                    liste = x509.load_pem_x509_crl(liste)
+                    self.assertTrue(liste.is_signature_valid(inter.public_key()))
+                    self.assertIsNotNone(
+                        liste.get_revoked_certificate_by_serial_number(final.serial_number))
+                    infos = pki.getCertificateInfo(str(Path(dossier, "ca.pem")))
+                    self.assertEqual(infos["key_algorithm"], nom)
+        cle = serialization.load_pem_private_key(pki.generateKeyPairPQC().private_key_pem, None)
+        demande = pki.generateCsr(cle, country="TG", state="Kara", city="Kara", org="ACME",
+                                  common_name="a", alt_names=["a.test"])
+        self.assertTrue(x509.load_pem_x509_csr(demande).is_signature_valid)
+
+    def test_mauvais_mot_de_passe(self):
+        cle = pki.generateKeyPairPQC("ML-DSA-65", MDP)
+        for mdp, motif in ((None, "requis"), ("autre", "incorrect")):
+            with self.subTest(motif=motif), self.assertRaisesRegex(Exception, motif):
+                pki.createSelfSignedRootCertFromBytes(
+                    private_key_pem=cle.private_key_pem, key_password=mdp, **RACINE)
+
+    @avec_openssl
+    def test_chaine_et_crl_verifiees_par_openssl(self):
+        for nom in ML_DSA:
+            with self.subTest(algorithme=nom), TemporaryDirectory() as dossier:
+                cles, pems = self.chaine(nom)
+                autre = pki.createSignedCertFromBytes(
+                    cles[2].public_key_pem, **SUJET, ca_cert_pem=pems[1],
+                    ca_private_key_pem=cles[1].private_key_pem)
+                self.crl(dossier, cles[1], pems[1], pems[2])
+                liste = next(Path(dossier).glob("liste*")).name
+                for fichier, contenu in zip(("racine", "inter", "revoque", "bon"), (*pems, autre)):
+                    Path(dossier, fichier).write_bytes(contenu)
+                for fichier, attendu in (("bon", 0), ("revoque", 2)):
+                    fini = subprocess.run(
+                        ["openssl", "verify", "-x509_strict", "-crl_check", "-CRLfile", liste,
+                         "-CAfile", "racine", "-untrusted", "inter", fichier],
+                        cwd=dossier, capture_output=True, text=True)
+                    self.assertEqual(fini.returncode, attendu, fini.stdout + fini.stderr)
+                self.assertIn("revoked", fini.stdout + fini.stderr)
+
+
 @avec_openssl
 class EchangesAvecOpenssl(unittest.TestCase):
     def setUp(self):
@@ -366,6 +442,12 @@ class AnciennesCles(unittest.TestCase):
                         self.assertRaisesRegex(UnsupportedAlgorithmError, "repli.*nouvelle clé"):
                     appel()
         self.assertFalse(pki.PQCSigner().verify(b"m", b"s", b"k" * self.REPLI_PUBLIC))
+
+    def test_cle_du_repli_avec_mot_de_passe(self):
+        privee = pqc_installe._encrypt_secret_pem("ML-DSA-65", b"k" * self.REPLI_PRIVE, MDP)
+        with self.assertRaisesRegex(PrivateKeyLoadError, "repli.*nouvelle clé"):
+            pki.createSelfSignedRootCertFromBytes(
+                private_key_pem=privee, key_password=MDP, **RACINE)
 
     def test_cle_de_liboqs_relue_mais_ne_signe_pas_sans_elle(self):
         pqc = charger_pqc(None)

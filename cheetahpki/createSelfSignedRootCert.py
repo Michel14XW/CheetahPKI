@@ -2,8 +2,6 @@ import os
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from cryptography.hazmat.primitives.asymmetric.ed448 import Ed448PrivateKey
 import datetime
 import uuid
 
@@ -12,7 +10,7 @@ from .exceptions import (
     PrivateKeyLoadError,
 )
 from ._keyfiles import certificate_path, save_certificate
-from ._load import hide_received_text, load_private_key, read_file
+from ._load import NO_HASH_KEYS, hide_received_text, load_private_key, read_file
 from ._name import is_valid_email, build_subject_name
 
 
@@ -41,10 +39,10 @@ def _resolve_hash(name):
 def _signing_hash(private_key, signature_hash: str = None):
     """
     Détermine l'algorithme de hash utilisé pour la signature.
-    - Ed25519 / Ed448 → None (cryptography refuse tout hash explicite).
+    - Ed25519 / Ed448 / ML-DSA → None (cryptography refuse tout hash explicite).
     - Sinon → SHA-256 par défaut, ou SHA-384/SHA-512 si signature_hash le précise.
     """
-    if isinstance(private_key, (Ed25519PrivateKey, Ed448PrivateKey)):
+    if isinstance(private_key, NO_HASH_KEYS):
         return None
     return _resolve_hash(signature_hash)
 

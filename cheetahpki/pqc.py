@@ -767,6 +767,18 @@ def _mldsa_secret(key) -> Optional[Tuple[str, bytes]]:
     return None
 
 
+def load_mldsa_private_key(pem: bytes, password: Optional[str]):
+    """Clé ML-DSA de `cryptography`, pour les fonctions qui servent aux clés classiques."""
+    algorithm, raw_secret = load_pqc_private_key_pem(pem, password)
+    if algorithm == _FALLBACK_ALGORITHM and len(raw_secret) == _FALLBACK_SECRET_SIZE:
+        raise PrivateKeyLoadError(f"Clé privée {algorithm} {_FALLBACK_REFUSED}")
+    if algorithm not in _MLDSA or len(raw_secret) != _MLDSA_SEED_SIZE:
+        raise PrivateKeyLoadError(
+            f"Clé {algorithm} créée par liboqs : utiliser createSignedCertPQC ou "
+            "createSignedCertHybrid.")
+    return _MLDSA[algorithm][0].from_seed_bytes(raw_secret)
+
+
 def _decrypt_secret_der(der: bytes, password: str) -> Tuple[str, bytes]:
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC

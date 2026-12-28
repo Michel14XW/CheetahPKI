@@ -1,19 +1,19 @@
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives.asymmetric import rsa, ed25519, ed448
+from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
 from cryptography.hazmat.primitives import serialization
-from ._load import hide_received_text, parse_ip
+from ._load import NO_HASH_KEYS, hide_received_text, parse_ip
 
 
 def _hash_for_key(private_key):
     """Retourne le hash de signature compatible avec le type de clé.
 
-    Ed25519 / Ed448 imposent `algorithm=None` (le hash est intégré au
+    Ed25519, Ed448 et ML-DSA imposent `algorithm=None` (le hash est intégré au
     schéma de signature). RSA / ECDSA acceptent SHA-256 (défaut historique
     de cheetahpki).
     """
-    if isinstance(private_key, (ed25519.Ed25519PrivateKey, ed448.Ed448PrivateKey)):
+    if isinstance(private_key, NO_HASH_KEYS):
         return None
     return hashes.SHA256()
 

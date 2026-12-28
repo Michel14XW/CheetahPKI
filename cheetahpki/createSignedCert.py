@@ -5,8 +5,6 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
 from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurvePublicKey
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from cryptography.hazmat.primitives.asymmetric.ed448 import Ed448PrivateKey
 import datetime
 
 from .exceptions import (
@@ -17,7 +15,8 @@ from .exceptions import (
     CertificateLoadError,
 )
 from ._keyfiles import certificate_path, default_certificate_name, save_certificate
-from ._load import hide_received_text, load_certificate, load_private_key, load_public_key, read_file
+from ._load import (NO_HASH_KEYS, hide_received_text, load_certificate, load_private_key,
+                    load_public_key, read_file)
 from ._name import is_valid_email, build_subject_name, build_san_general_names
 from .extensions import merge_extensions, build_override_extensions
 
@@ -45,7 +44,7 @@ def _resolve_hash(name):
 
 
 def _signing_hash(private_key, signature_hash: str = None):
-    if isinstance(private_key, (Ed25519PrivateKey, Ed448PrivateKey)):
+    if isinstance(private_key, NO_HASH_KEYS):
         return None
     return _resolve_hash(signature_hash)
 

@@ -23,6 +23,7 @@ from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
 from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurvePublicKey
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from cryptography.hazmat.primitives.asymmetric.ed448 import Ed448PublicKey
+from cryptography.hazmat.primitives.asymmetric import mldsa
 
 from ._load import load_certificate, read_file
 from .exceptions import (
@@ -42,6 +43,10 @@ def _key_algorithm_and_size(public_key):
         return "Ed25519", "256"
     if isinstance(public_key, Ed448PublicKey):
         return "Ed448", "448"
+    for name, kind in (("ML-DSA-44", mldsa.MLDSA44PublicKey), ("ML-DSA-65", mldsa.MLDSA65PublicKey),
+                       ("ML-DSA-87", mldsa.MLDSA87PublicKey)):
+        if isinstance(public_key, kind):
+            return name, name
     return "UNKNOWN", ""
 
 
@@ -144,7 +149,7 @@ def getCertificateInfo(cert_pem_path: str) -> dict:
                 - validity_start (datetime, UTC)
                 - validity_end (datetime, UTC)
                 - days_remaining (int)
-                - key_algorithm (str) — "RSA" | "EC" | "Ed25519" | "Ed448"
+                - key_algorithm (str) — "RSA" | "EC" | "Ed25519" | "Ed448" | "ML-DSA-65"…
                 - key_size_or_curve (str) — "2048", "secp256r1", ...
                 - signature_algorithm (str) — ex: "sha256WithRSAEncryption"
                 - fingerprint_sha256 (str) — empreinte du cert (AA:BB:...)

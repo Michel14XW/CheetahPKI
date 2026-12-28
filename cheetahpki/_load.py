@@ -13,6 +13,13 @@ import ipaddress
 from cryptography import x509
 from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ed448, ed25519, mldsa
+
+from .exceptions import PrivateKeyLoadError
+
+# Clés qui signent sans hachage choisi à part : `sign(cle, None)`.
+NO_HASH_KEYS = (ed25519.Ed25519PrivateKey, ed448.Ed448PrivateKey, mldsa.MLDSA44PrivateKey,
+                mldsa.MLDSA65PrivateKey, mldsa.MLDSA87PrivateKey)
 
 # Début du message de `cryptography` -> motif fixe.
 _REASONS = (
@@ -82,6 +89,15 @@ def load(loader, data, label: str, error=None):
 
 
 def load_private_key(pem: bytes, password, label: str, error=None):
+    if isinstance(pem, bytes) and b"-----BEGIN PQC ENCRYPTED PRIVATE KEY-----" in pem:
+        from .pqc import load_mldsa_private_key  # ici : `pqc` importe ce module
+
+        try:
+            return load_mldsa_private_key(pem, password)
+        except PrivateKeyLoadError as exc:  # texte fixe, rien du PEM reçu
+            failure = (error or ValueError)(f"{label} : {exc}")
+        raise failure
+
     def loader(data):
         return serialization.load_pem_private_key(
             data, password=password.encode() if password else None)
