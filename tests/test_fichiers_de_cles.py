@@ -262,6 +262,27 @@ class FichiersDeCles(unittest.TestCase):
             self.assertEqual(Path(self.dossier, "alice_private_key.pem").read_bytes(),
                              avant["alice_private_key.pem"])
 
+    def test_verrou_remplace_par_un_lien(self):
+        """`cheetahpki.lock` désigne un autre fichier : il n'est ni effacé, ni vidé, ni créé."""
+        for existe in (True, False):
+            with self.subTest(cible_existe=existe):
+                cible = Path(self.racine, f"precieux-{existe}")
+                if existe:
+                    cible.write_bytes(b"precieux")
+                os.makedirs(self.dossier, exist_ok=True)
+                verrou = Path(self.dossier, "cheetahpki.lock")
+                try:
+                    verrou.symlink_to(cible)
+                except OSError:
+                    self.skipTest("ce compte Windows n'a pas le droit de créer un lien")
+                self.generer(overwrite=True)
+                self.assertEqual(cible.exists(), existe)
+                if existe:
+                    self.assertEqual(cible.read_bytes(), b"precieux")
+                if os.path.lexists(verrou):  # Linux verrouille le dossier, pas ce fichier
+                    verrou.unlink()
+                self.verifier_paire()
+
     def test_appels_simultanes(self):
         """Deux générations du même `uid` : jamais la clé privée de l'une avec l'autre."""
         for tour in range(5):

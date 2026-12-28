@@ -381,7 +381,9 @@ def _create_windows(path: str, lock: bool = False) -> int:
             0,                                   # aucun partage tant qu'il est ouvert
             None if lock else ctypes.byref(attributes),
             4 if lock else 1,                    # OPEN_ALWAYS ; CREATE_NEW échoue s'il existe
-            0x04000080 if lock else 0x80,        # NORMAL, et DELETE_ON_CLOSE pour le verrou
+            # NORMAL. Verrou : aussi DELETE_ON_CLOSE et OPEN_REPARSE_POINT. Sans ce dernier,
+            # un lien symbolique à ce nom ferait effacer le fichier qu'il désigne.
+            0x04200080 if lock else 0x80,
             None,
         )
         if handle == wintypes.HANDLE(-1).value:

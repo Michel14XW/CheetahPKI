@@ -70,6 +70,8 @@ installer la bibliothèque C avant `liboqs-python`.
   même dossier passent l'une après l'autre ; elles pouvaient laisser la clé privée de
   l'une avec la clé publique de l'autre. Après un arrêt brutal (`kill`, coupure), il peut
   rester des fichiers `cheetahpki-*.tmp`, aussi protégés que les clés : les supprimer.
+- Windows : pendant l'écriture d'une paire, un fichier `cheetahpki.lock` sert de verrou
+  dans le dossier, puis s'efface. Ne pas donner ce nom à un autre fichier.
 - Le fichier de clé publique, les certificats et les CRL ne suivent plus un lien
   symbolique : le lien est remplacé par le fichier. Une CRL n'est plus jamais lisible à
   moitié écrite, et l'ancienne reste en place si l'écriture échoue. Un fichier remplacé
