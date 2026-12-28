@@ -114,6 +114,24 @@ class Certificats(unittest.TestCase):
     def test_certificat_generique(self):
         self.assertTrue(os.path.exists(self.emettre(pki.createSignedCert, "*.acme.tg")))
 
+    @unittest.skipUnless(os.name == "nt", "« * » accepté ailleurs que sous Windows")
+    def test_nom_impossible_sous_windows_refuse_avant_de_signer(self):
+        """Un certificat signé puis perdu existe pour la CA, mais personne ne l'a."""
+        signer = "cryptography.x509.CertificateBuilder.sign"
+        for fonction in (pki.createSignedCert, pki.createSignedInterCert):
+            for pseudo, options, attendue in (
+                ("*.acme.tg", {}, ValueError),
+                ('a"b', {}, ValueError),
+                ("alice", {"output_filename": "*.acme.tg"}, pki.CertificateSaveError),
+            ):
+                with self.subTest(fonction=fonction.__name__, pseudo=pseudo), \
+                        mock.patch(signer) as signature, \
+                        self.assertRaisesRegex(attendue, "output_filename"):
+                    self.emettre(fonction, pseudo, **options)
+                signature.assert_not_called()
+            chemin = self.emettre(fonction, "*.acme.tg", output_filename=fonction.__name__)
+            self.assertEqual(pki.get_owner(chemin), "*.acme.tg")
+
     def test_certificat_existant_jamais_ecrase_sans_le_demander(self):
         def racine(**options):
             return pki.createSelfSignedRootCert(

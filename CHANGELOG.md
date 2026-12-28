@@ -31,7 +31,9 @@ fonctions post-quantiques en production sans `liboqs`.
   Les CRL sont toujours remplacées.
 - **`pseudo`** : sans `output_filename`, il sert de nom de fichier et ne peut plus
   contenir `/`, `\`, `:` ni caractère de contrôle (`ValueError`). `../ca/inter`
-  remplaçait le certificat de la CA intermédiaire.
+  remplaçait le certificat de la CA intermédiaire. Sous Windows, `* ? < > |` et les
+  guillemets sont refusés avant de signer : le certificat était signé, puis perdu. Pour
+  `*.exemple.tg`, donner `output_filename`.
 - **Mot de passe vide** : `""` lève `ValueError` à la création d'une clé. Il donnait une
   clé en clair. `None` veut dire « sans mot de passe ».
 

@@ -377,8 +377,9 @@ cert_path = createSignedCert(
 > existant n'est jamais remplacé, sauf avec `overwrite=True` ; sinon
 > `CertificateSaveError`, avant toute signature. Sans `output_filename`, le fichier
 > s'appelle `<pseudo>_certificate.pem` : `pseudo` ne peut alors contenir ni `/`, ni
-> `\`, ni `:` (`ValueError`). `output_filename` accepte un chemin : ne pas y mettre une
-> saisie d'utilisateur sans la contrôler.
+> `\`, ni `:` (`ValueError`), ni, sous Windows, `* ? < > |` et guillemets. Certificat
+> générique (`*.exemple.tg`) sous Windows : donner `output_filename`. `output_filename`
+> accepte un chemin : ne pas y mettre une saisie d'utilisateur sans la contrôler.
 
 ---
 

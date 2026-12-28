@@ -22,6 +22,9 @@ _UID = re.compile(r"[\w .@+-]+")
 # Séparateurs de chemin, « : » (lecteur ou flux Windows) et caractères de contrôle.
 _NOT_A_FILE_NAME = re.compile(r"[/\\:\x00-\x1f\x7f]")
 
+# Refusés en plus par Windows dans un nom de fichier.
+_NOT_ON_WINDOWS = re.compile(r'[*?<>|"]')
+
 # Windows : le mode 600 n'y protège rien. Liste d'accès fermée (« P » : rien n'est
 # hérité du dossier), limitée au propriétaire, au système et aux administrateurs.
 _WINDOWS_SDDL = "D:P(A;;FA;;;OW)(A;;FA;;;SY)(A;;FA;;;BA)"
@@ -72,13 +75,26 @@ def default_certificate_name(pseudo) -> str:
             "Le champ 'pseudo' sert ici de nom de fichier : / \\ : et les caractères de "
             "contrôle sont refusés. Choisir le nom du fichier avec `output_filename`."
         )
+    if _refused_by_windows(str(pseudo)):
+        raise ValueError(
+            "Le champ 'pseudo' sert ici de nom de fichier : Windows y refuse * ? < > | et "
+            "les guillemets. Choisir le nom du fichier avec `output_filename`."
+        )
     return f"{pseudo}_certificate.pem"
 
 
+def _refused_by_windows(name: str) -> bool:
+    return sys.platform == "win32" and _NOT_ON_WINDOWS.search(name) is not None
+
+
 def certificate_path(folder: str, filename: str, overwrite: bool) -> str:
-    """Chemin du certificat. À appeler avant de signer : refuse un fichier existant."""
+    """Chemin du certificat. À appeler avant de signer : refuse un nom impossible ou pris."""
     if not filename.endswith(".pem"):
         filename += ".pem"
+    if _refused_by_windows(os.path.basename(filename)):
+        raise CertificateSaveError(
+            "`output_filename` : Windows refuse * ? < > | et les guillemets dans un nom de "
+            "fichier. Rien n'a été signé.")
     path = os.path.join(folder, filename)
     if not overwrite:
         refuse_existing(path, "Certificat", CertificateSaveError)
