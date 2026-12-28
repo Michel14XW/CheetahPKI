@@ -15,8 +15,9 @@ from .exceptions import (
     PrivateKeyFileNotFoundError,
     PrivateKeyLoadError,
     CertificateLoadError,
-    CertificateSaveError,
 )
+from ._keyfiles import certificate_path, default_certificate_name, save_certificate
+from ._load import hide_received_text, load_certificate, load_private_key, load_public_key, read_file
 from ._name import is_valid_email, build_subject_name, build_san_general_names
 from .extensions import merge_extensions, build_override_extensions
 
@@ -37,8 +38,8 @@ def _resolve_hash(name):
     key = name.strip().lower()
     if key not in _HASH_ALIASES:
         raise ValueError(
-            f"Algorithme de hash non supporté : {name!r} "
-            f"(acceptés : {', '.join(sorted(_HASH_ALIASES))})"
+            "Algorithme de hash non supporté. "
+            f"Acceptés : {', '.join(sorted(_HASH_ALIASES))}."
         )
     return _HASH_ALIASES[key]()
 
@@ -73,6 +74,7 @@ def _end_entity_key_usage(public_key):
         )
 
 
+@hide_received_text
 def createSignedCertFromBytes(
     public_key_pem: bytes,
     pseudo: str,
@@ -109,7 +111,7 @@ def createSignedCertFromBytes(
         `(extension, critical: bool)`. Depuis 0.0.22, une extension dont l'OID
         est déjà posé par défaut (KeyUsage, EKU, SAN, AIA…) **remplace** celle
         par défaut au lieu de lever « This extension has already been set ».
-        Un ``x509.ExtendedKeyUsage([])`` retire l'EKU.
+        ``NO_EXTENDED_KEY_USAGE`` retire l'EKU.
 
     key_usage (x509.KeyUsage | None, cheetahpki >= 0.0.22) : KeyUsage posé
         **critique** à la place de celui déduit du type de clé. ``None`` =
@@ -135,23 +137,10 @@ def createSignedCertFromBytes(
     if valid_days <= 0:
         raise ValueError("La durée de validité doit être positive.")
 
-    try:
-        public_key = serialization.load_pem_public_key(public_key_pem)
-    except Exception as e:
-        raise PublicKeyLoadError(f"Erreur lors du chargement de la clé publique : {e}")
-
-    try:
-        ca_cert = x509.load_pem_x509_certificate(ca_cert_pem)
-    except Exception as e:
-        raise CertificateLoadError(f"Erreur lors du chargement du certificat de la CA : {e}")
-
-    try:
-        ca_private_key = serialization.load_pem_private_key(
-            ca_private_key_pem,
-            password=ca_key_password.encode() if ca_key_password else None,
-        )
-    except Exception as e:
-        raise PrivateKeyLoadError(f"Erreur lors du chargement de la clé privée de la CA : {e}")
+    public_key = load_public_key(public_key_pem, "Clé publique", PublicKeyLoadError)
+    ca_cert = load_certificate(ca_cert_pem, "Certificat de la CA", CertificateLoadError)
+    ca_private_key = load_private_key(
+        ca_private_key_pem, ca_key_password, "Clé privée de la CA", PrivateKeyLoadError)
 
     if subject is None:
         subject = build_subject_name(
@@ -256,40 +245,27 @@ def createSignedCert(
     key_usage: x509.KeyUsage = None,
     extended_key_usage: list = None,
     subject: x509.Name = None,
+    overwrite: bool = False,
 ):
     """
     Variante filesystem : lit les PEM depuis des fichiers, écrit le certificat
     signé sur disque et retourne son chemin.
+    Sans `output_filename`, le fichier porte le nom `pseudo`, qui ne doit alors pas
+    contenir de chemin (`ValueError`). Un fichier existant n'est remplacé qu'avec
+    `overwrite=True` ; sinon `CertificateSaveError`, avant toute signature.
     Pour une exécution 100% en mémoire, voir `createSignedCertFromBytes`.
     """
     public_key_path = os.path.abspath(public_key_path)
     ca_private_key_path = os.path.abspath(ca_private_key_path)
     ca_cert_path = os.path.abspath(ca_cert_path)
-    output_folder = os.path.abspath(output_folder)
+    output_path = certificate_path(
+        os.path.abspath(output_folder),
+        output_filename or default_certificate_name(pseudo), overwrite)
 
-    try:
-        with open(public_key_path, "rb") as f:
-            public_key_pem = f.read()
-    except FileNotFoundError:
-        raise PublicKeyFileNotFoundError(
-            f"Le fichier de clé publique est introuvable : {public_key_path}"
-        )
-
-    try:
-        with open(ca_cert_path, "rb") as f:
-            ca_cert_pem = f.read()
-    except FileNotFoundError:
-        raise CertificateLoadError(
-            f"Le fichier de certificat de la CA intermédiaire est introuvable : {ca_cert_path}"
-        )
-
-    try:
-        with open(ca_private_key_path, "rb") as f:
-            ca_private_key_pem = f.read()
-    except FileNotFoundError:
-        raise PrivateKeyFileNotFoundError(
-            f"Le fichier de clé privée de la CA intermédiaire est introuvable : {ca_private_key_path}"
-        )
+    public_key_pem = read_file(public_key_path, "Clé publique", PublicKeyFileNotFoundError)
+    ca_cert_pem = read_file(ca_cert_path, "Certificat de la CA", CertificateLoadError)
+    ca_private_key_pem = read_file(
+        ca_private_key_path, "Clé privée de la CA", PrivateKeyFileNotFoundError)
 
     cert_pem = createSignedCertFromBytes(
         public_key_pem=public_key_pem,
@@ -316,16 +292,5 @@ def createSignedCert(
         subject=subject,
     )
 
-    output_filename = output_filename or f"{pseudo}_certificate.pem"
-    if not output_filename.endswith(".pem"):
-        output_filename += ".pem"
-    output_path = os.path.join(output_folder, output_filename)
-
-    try:
-        os.makedirs(output_folder, exist_ok=True)
-        with open(output_path, "wb") as f:
-            f.write(cert_pem)
-    except Exception as e:
-        raise CertificateSaveError(f"Erreur lors de l'enregistrement du certificat ({output_path}) : {e}")
-
+    save_certificate(output_path, cert_pem, overwrite)
     return output_path

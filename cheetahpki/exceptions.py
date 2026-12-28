@@ -17,8 +17,11 @@ class CertificateLoadError(CertificateError):
     pass
 
 class CertificateSaveError(CertificateError):
-    """Exception levée lorsque l'enregistrement du certificat échoue."""
-    pass
+    """Exception levée lorsque l'enregistrement du certificat échoue.
+
+    `certificate_pem` : le certificat déjà signé, ou `None` si rien n'a été signé.
+    """
+    certificate_pem = None
 
 class CertificateSigningError(CertificateError):
     """Exception levée lorsque la signature du certificat échoue."""

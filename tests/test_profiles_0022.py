@@ -14,6 +14,7 @@ from cryptography.x509.oid import ExtendedKeyUsageOID, ExtensionOID, NameOID
 import cheetahpki
 from cheetahpki import (
     DEFAULT_EXTENSIONS_BY_PROFILE,
+    NO_EXTENDED_KEY_USAGE,
     certificate_profile_kwargs,
     createSelfSignedRootCertFromBytes,
     createSignedCert,
@@ -282,7 +283,20 @@ def test_merge_extensions_unit():
     bc = x509.BasicConstraints(ca=False, path_length=None)
     merged = merge_extensions([(bc, True), (eku_a, False)], [eku_b])
     assert merged == [(bc, True), (eku_b, False)]
-    assert merge_extensions([(bc, True), (eku_a, False)], [x509.ExtendedKeyUsage([])]) == [(bc, True)]
+    assert merge_extensions([(bc, True), (eku_a, False)], [NO_EXTENDED_KEY_USAGE]) == [(bc, True)]
+
+
+@pytest.mark.parametrize("issue", [_issue, _issue_hybrid], ids=["bytes", "hybrid"])
+def test_pas_d_eku_par_marqueur_ou_liste_vide(ca, subject_key, issue):
+    """0.0.25 : `x509.ExtendedKeyUsage([])` lève ValueError avec cryptography 51."""
+    assert _eku_or_none(issue(ca, subject_key, extended_key_usage=[])) is None
+    assert _eku_or_none(
+        issue(ca, subject_key, extra_extensions=[NO_EXTENDED_KEY_USAGE])) is None
+    try:
+        ancienne_forme = x509.ExtendedKeyUsage([])
+    except ValueError:
+        return  # cryptography 51 : l'appelant ne peut plus la construire
+    assert _eku_or_none(issue(ca, subject_key, extra_extensions=[ancienne_forme])) is None
 
 
 # ── Reprise du sujet d'un CSR ───────────────────────────────────────────────

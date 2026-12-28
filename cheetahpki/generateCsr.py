@@ -3,7 +3,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import rsa, ed25519, ed448
 from cryptography.x509.oid import NameOID
 from cryptography.hazmat.primitives import serialization
-import ipaddress
+from ._load import hide_received_text, parse_ip
 
 
 def _hash_for_key(private_key):
@@ -17,6 +17,7 @@ def _hash_for_key(private_key):
         return None
     return hashes.SHA256()
 
+@hide_received_text
 def generateCsr(
     private_key: rsa.RSAPrivateKey,
     country: str,
@@ -59,7 +60,7 @@ def generateCsr(
     if alt_names:
         alt_name_list.extend(x509.DNSName(name) for name in alt_names)
     if ip_addresses:
-        alt_name_list.extend(x509.IPAddress(ip) for ip in map(lambda ip: ipaddress.ip_address(ip), ip_addresses))
+        alt_name_list.extend(x509.IPAddress(parse_ip(ip)) for ip in ip_addresses)
 
     # Construire les extensions
     extensions = [

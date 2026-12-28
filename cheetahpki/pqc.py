@@ -55,13 +55,16 @@ from __future__ import annotations
 
 import datetime
 import hashlib
-import ipaddress
 import logging
 import os
+import re
 import struct
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional, Tuple
 
+from ._keyfiles import check_password
+from ._load import (hide_received_text, load_certificate, load_private_key, load_public_key,
+                    parse_ip, reason)
 from .exceptions import (
     KeyPairGenerationError,
     PrivateKeyLoadError,
@@ -202,7 +205,7 @@ def resolve_pqc_algorithm(name: str) -> str:
     canon = _ALIAS_INDEX.get(name.strip().lower())
     if canon is None:
         raise UnsupportedAlgorithmError(
-            f"Algorithme PQC inconnu : {name!r}. "
+            "Algorithme PQC inconnu. "
             f"Connus : {', '.join(PQC_ALGORITHMS)}"
         )
     return canon
@@ -480,32 +483,42 @@ _PQC_PRIV_LABEL = "PRIVATE KEY"
 _PQC_ENC_PRIV_LABEL = "PQC ENCRYPTED PRIVATE KEY"
 # OID maison pour le conteneur chiffré (PBKDF2-SHA256 + AES-256-GCM)
 _PQC_ENC_CONTAINER_OID = "1.3.6.1.4.1.99999.1.1"
-_PBKDF2_ITERS = 200_000
+_PBKDF2_ITERS = 600_000
+# Bornes à la lecture : les clés écrites jusqu'en 0.0.24 ont 200 000 tours. Trop
+# peu trahit un fichier affaibli ; trop bloquerait le programme.
+_PBKDF2_MIN_ITERS = 100_000
+_PBKDF2_MAX_ITERS = 5_000_000
 
 
 def _b64_pem(label: str, der: bytes) -> bytes:
     import base64
 
-    b64 = base64.encodebytes(der).decode("ascii").strip()
+    b64 = base64.b64encode(der).decode("ascii")
+    lines = "\n".join(b64[i:i + 64] for i in range(0, len(b64), 64))  # RFC 7468 §2
     return (
-        f"-----BEGIN {label}-----\n{b64}\n-----END {label}-----\n"
+        f"-----BEGIN {label}-----\n{lines}\n-----END {label}-----\n"
     ).encode("ascii")
 
 
+# Comme `cryptography`, accepte aussi un PEM sur une seule ligne (cas courant avec une
+# variable d'environnement).
+_PEM = re.compile(r"-----BEGIN ([A-Z0-9 ]+)-----([A-Za-z0-9+/=\s]*)-----END \1-----")
+
+
 def _pem_to_der(pem: bytes, expected_labels) -> Tuple[str, bytes]:
+    """Retourne (en-tête, contenu DER). Les erreurs ne citent rien du PEM reçu."""
     import base64
 
-    text = pem.decode("ascii") if isinstance(pem, (bytes, bytearray)) else pem
-    lines = [l.strip() for l in text.strip().splitlines()]
-    if not lines or not lines[0].startswith("-----BEGIN "):
-        raise ValueError("PEM invalide : en-tête manquant.")
-    label = lines[0][len("-----BEGIN "):-len("-----")]
+    text = pem if isinstance(pem, str) else bytes(pem).decode("ascii", "replace")
     if isinstance(expected_labels, str):
         expected_labels = (expected_labels,)
-    if label not in expected_labels:
-        raise ValueError(f"Label PEM inattendu : {label!r} (attendu {expected_labels}).")
-    body = "".join(l for l in lines[1:-1])
-    return label, base64.b64decode(body)
+    match = _PEM.search(text)
+    if match is None:
+        raise ValueError("PEM mal formé, vérifier les lignes BEGIN et END et les retours "
+                         "à la ligne")
+    if match[1] not in expected_labels:
+        raise ValueError(f"PEM d'un autre type que {' ou '.join(expected_labels)}")
+    return match[1], base64.b64decode("".join(match[2].split()), validate=True)
 
 
 def _spki_der(algorithm: str, raw_public_key: bytes) -> bytes:
@@ -571,8 +584,11 @@ def load_pqc_public_key_pem(pem: bytes) -> Tuple[str, bytes]:
         oid = _decode_oid(oid_bytes)
         algorithm = _algorithm_for_oid(oid)
         return algorithm, raw_pub
-    except Exception as e:
-        raise PublicKeyLoadError(f"Clé publique PQC illisible : {e}")
+    except Exception:
+        # Motif fixe : ce peut être une clé privée mal étiquetée, l'« OID » lu en fait partie.
+        failure = PublicKeyLoadError(
+            "Clé publique PQC illisible : PEM mal formé, structure ou algorithme inattendu.")
+    raise failure
 
 
 def load_pqc_private_key_pem(pem: bytes, password: Optional[str] = None) -> Tuple[str, bytes]:
@@ -583,6 +599,12 @@ def load_pqc_private_key_pem(pem: bytes, password: Optional[str] = None) -> Tupl
     """
     try:
         label, der = _pem_to_der(pem, (_PQC_PRIV_LABEL, _PQC_ENC_PRIV_LABEL))
+        failure = None
+    except Exception as e:
+        failure = PrivateKeyLoadError(f"Clé privée PQC illisible : {e}.")
+    if failure:
+        raise failure
+    try:
         if label == _PQC_ENC_PRIV_LABEL:
             if not password:
                 raise PrivateKeyLoadError("Mot de passe requis pour cette clé chiffrée.")
@@ -598,8 +620,13 @@ def load_pqc_private_key_pem(pem: bytes, password: Optional[str] = None) -> Tupl
         return algorithm, raw_sec
     except PrivateKeyLoadError:
         raise
-    except Exception as e:
-        raise PrivateKeyLoadError(f"Clé privée PQC illisible : {e}")
+    except UnicodeEncodeError as e:
+        failure = PrivateKeyLoadError(f"Clé privée PQC illisible : {reason(e)}.")
+    except Exception:
+        # Motif fixe : dans une clé mal étiquetée, l'« OID » lu peut être la clé.
+        failure = PrivateKeyLoadError(
+            "Clé privée PQC illisible : structure ou algorithme inattendu.")
+    raise failure
 
 
 def _decrypt_secret_der(der: bytes, password: str) -> Tuple[str, bytes]:
@@ -616,6 +643,11 @@ def _decrypt_secret_der(der: bytes, password: str) -> Tuple[str, bytes]:
     _, ciphertext, _ = _read_tlv(body, off)
     algorithm = alg_bytes.decode("utf-8")
     iterations = int.from_bytes(iters_bytes, "big")
+    if not _PBKDF2_MIN_ITERS <= iterations <= _PBKDF2_MAX_ITERS:
+        raise PrivateKeyLoadError(
+            f"Clé refusée : nombre de tours PBKDF2 hors limites (attendu entre "
+            f"{_PBKDF2_MIN_ITERS} et {_PBKDF2_MAX_ITERS})."
+        )
     kdf = PBKDF2HMAC(algorithm=_h.SHA256(), length=32, salt=salt, iterations=iterations)
     key = kdf.derive(password.encode("utf-8"))
     try:
@@ -656,7 +688,8 @@ class PQCKeyPairResult:
     """Résultat d'une génération de paire de clés post-quantique.
 
     Champs alignés sur `cheetahpki.KeyPairResult` (classique) pour faciliter
-    l'intégration côté Django (modèle KeyPair de vXtend-PKI).
+    l'intégration côté Django (modèle KeyPair de vXtend-PKI). Les clés privées
+    n'apparaissent pas dans `repr()`, pour ne pas finir dans un journal.
 
     Attributes:
         private_key_pem (bytes): PKCS#8 PEM (ou conteneur chiffré si mot de passe).
@@ -671,7 +704,7 @@ class PQCKeyPairResult:
         raw_secret_key (bytes): clé secrète brute (NE PAS persister hors Vault).
     """
 
-    private_key_pem: bytes
+    private_key_pem: bytes = field(repr=False)
     public_key_pem: bytes
     key_algorithm: str
     key_size_or_curve: str
@@ -680,7 +713,7 @@ class PQCKeyPairResult:
     backend: str
     is_experimental: bool
     raw_public_key: bytes
-    raw_secret_key: bytes
+    raw_secret_key: bytes = field(repr=False)
 
 
 def generateKeyPairPQC(
@@ -703,8 +736,7 @@ def generateKeyPairPQC(
         KeyPairGenerationError: échec de la génération.
     """
     canonical = resolve_pqc_algorithm(algorithm)
-    if private_key_password is not None and not isinstance(private_key_password, str):
-        raise ValueError("Le mot de passe doit être une chaîne de caractères.")
+    check_password(private_key_password)
 
     signer = PQCSigner(canonical)
     try:
@@ -742,8 +774,6 @@ def generateKeyPairPQC(
 # ═════════════════════════════════════════════════════════════════════════════
 # createSignedCertPQC — certificat X.509 signé par une CA à clé PQC
 # ═════════════════════════════════════════════════════════════════════════════
-
-import re
 
 _RDN_OIDS = {
     "country_code": "2.5.4.6",          # C  (PrintableString)
@@ -795,7 +825,7 @@ def _san_der(email, alt_names, ip_addresses) -> bytes:
     for dns in alt_names or []:
         names.append(_der_ctx(2, dns.encode("ascii"), constructed=False))
     for ip in ip_addresses or []:
-        packed = ipaddress.ip_address(ip).packed
+        packed = parse_ip(ip).packed
         names.append(_der_ctx(7, packed, constructed=False))
     return _der_seq(*names)
 
@@ -842,7 +872,7 @@ def _spki_from_any_pem(public_key_pem: bytes) -> bytes:
         pass
     # Fallback classique via cryptography
     from cryptography.hazmat.primitives import serialization
-    pub = serialization.load_pem_public_key(public_key_pem)
+    pub = load_public_key(public_key_pem, "Clé publique")
     return pub.public_bytes(
         encoding=serialization.Encoding.DER,
         format=serialization.PublicFormat.SubjectPublicKeyInfo,
@@ -865,17 +895,18 @@ def _ext_tuple(oid: str, critical: bool, value_der: bytes) -> tuple:
 
 def _apply_der_overrides(extensions: list, overrides: list) -> list:
     """Fusion par OID des surcharges `cryptography` dans la liste DER (0.0.22)."""
+    from .extensions import is_eku_removal
+
     merged = list(extensions)
     for ext, critical in overrides:
         oid = ext.oid.dotted_string
-        removal = oid == "2.5.29.37" and len(list(ext)) == 0
-        value = None if removal else ext.public_bytes()
+        value = None if is_eku_removal(ext) else ext.public_bytes()
         idx = next((i for i, (o, _c, _v) in enumerate(merged) if o == oid), None)
         if idx is None:
             merged.append((oid, bool(critical), value))
         else:
             merged[idx] = (oid, bool(critical), value)
-    # value None = extension retirée (EKU vide)
+    # value None = extension retirée (pas d'EKU)
     return [t for t in merged if t[2] is not None]
 
 
@@ -898,8 +929,8 @@ def _subject_extensions_der(
     KeyUsage, EKU (end-entity), SAN, SKI, AKI, AIA, CRLDP.
 
     ``overrides`` (0.0.22) : liste ``[(x509.ExtensionType, critical)]`` fusionnée
-    **par OID** (remplacement, ou ajout si OID nouveau) ; un
-    ``x509.ExtendedKeyUsage([])`` retire l'EKU. Les valeurs sont encodées en DER
+    **par OID** (remplacement, ou ajout si OID nouveau) ;
+    ``NO_EXTENDED_KEY_USAGE`` retire l'EKU. Les valeurs sont encodées en DER
     via ``ExtensionType.public_bytes()`` de `cryptography`.
     """
     extensions = []
@@ -994,15 +1025,12 @@ def _ca_signer_and_algid(ca_private_key_pem, ca_key_password, signature_hash):
         pass  # pas une clé PQC → on tente le chargement classique
 
     # 2) Clé classique via cryptography
-    from cryptography.hazmat.primitives import serialization, hashes
+    from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.asymmetric import rsa, ec, padding
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
     from cryptography.hazmat.primitives.asymmetric.ed448 import Ed448PrivateKey
 
-    key = serialization.load_pem_private_key(
-        ca_private_key_pem,
-        password=ca_key_password.encode() if ca_key_password else None,
-    )
+    key = load_private_key(ca_private_key_pem, ca_key_password, "Clé privée de la CA")
     h = (signature_hash or "sha256").strip().lower()
     hash_obj = {"sha256": hashes.SHA256(), "sha384": hashes.SHA384(),
                 "sha512": hashes.SHA512()}.get(h, hashes.SHA256())
@@ -1024,6 +1052,7 @@ def _ca_signer_and_algid(ca_private_key_pem, ca_key_password, signature_hash):
     )
 
 
+@hide_received_text
 def createSignedCertHybrid(
     subject_public_key_pem: bytes,
     pseudo: str,
@@ -1088,7 +1117,7 @@ def createSignedCertHybrid(
         extra_extensions=extra_extensions,
     )
 
-    ca_cert = x509.load_pem_x509_certificate(ca_cert_pem)
+    ca_cert = load_certificate(ca_cert_pem, "Certificat de la CA")
     issuer_name = ca_cert.subject.public_bytes()  # Name DER de l'émetteur
 
     # AuthorityKeyIdentifier : keyIdentifier de la CA. On lit son extension SKI ;
@@ -1151,6 +1180,7 @@ def createSignedCertHybrid(
     return _b64_pem("CERTIFICATE", certificate)
 
 
+@hide_received_text
 def createSignedCertPQC(
     subject_public_key_pem: bytes,
     pseudo: str,

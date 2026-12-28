@@ -1,5 +1,5 @@
-from cryptography.x509 import load_pem_x509_certificate
 from datetime import datetime, timezone
+from ._load import load_certificate, read_file
 from .exceptions import (
     CertificateFileNotFoundError,
     CertificateFileEmptyError,
@@ -25,18 +25,13 @@ def checkCertValidity(cert_file:str):
         CertificateFileEmptyError: Si le fichier de certificat est vide.
         CertificateLoadError: Si le chargement du certificat échoue.
     """
+    cert_data = read_file(cert_file, "Certificat", CertificateFileNotFoundError)
     try:
-        # Vérifier si le fichier existe et n'est pas vide
-        with open(cert_file, 'rb') as f:
-            cert_data = f.read()
-            if not cert_data:
-                raise CertificateFileEmptyError("Le fichier de certificat est vide.")
+        if not cert_data:
+            raise CertificateFileEmptyError("Le fichier de certificat est vide.")
 
         # Charger le certificat
-        try:
-            cert = load_pem_x509_certificate(cert_data)
-        except Exception as e:
-            raise CertificateLoadError(f"Échec du chargement du certificat : {e}")
+        cert = load_certificate(cert_data, "Certificat", CertificateLoadError)
 
         # Obtenir la date actuelle en UTC et la date d'expiration UTC du certificat
         now = datetime.now(timezone.utc)
@@ -48,8 +43,6 @@ def checkCertValidity(cert_file:str):
         # Retourner le nombre de jours restants ou None si expiré
         return time_remaining.days if time_remaining.total_seconds() > 0 else None
 
-    except FileNotFoundError:
-        raise CertificateFileNotFoundError("Le fichier de certificat spécifié est introuvable.")
     except Exception as e:
         # Capture toutes autres erreurs inattendues
         raise Exception(f"Une erreur inattendue est survenue : {e}")

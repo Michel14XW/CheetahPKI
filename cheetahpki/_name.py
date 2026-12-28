@@ -18,11 +18,12 @@ historiques communs aux trois émetteurs :
    est donc retiré du sujet et ne subsiste que dans le SAN — et uniquement
    s'il est fourni (il devient **optionnel**).
 """
-import ipaddress
 import re
 
 from cryptography import x509
 from cryptography.x509.oid import NameOID
+
+from ._load import parse_ip
 
 
 def is_valid_email(email) -> bool:
@@ -80,6 +81,6 @@ def build_san_general_names(
         names.append(x509.RFC822Name(email))
     names.extend(x509.DNSName(name) for name in (alt_names or []))
     names.extend(
-        x509.IPAddress(ipaddress.ip_address(ip)) for ip in (ip_addresses or [])
+        x509.IPAddress(parse_ip(ip)) for ip in (ip_addresses or [])
     )
     return names

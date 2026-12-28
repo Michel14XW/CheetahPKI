@@ -2,8 +2,10 @@ __pycache__/
 *.pyc
 .DS_Store
 
-# Environments
+# Environnements
 .env
+.env.*
+!.env.example
 .venv
 env/
 venv/
@@ -11,19 +13,28 @@ ENV/
 env.bak/
 venv.bak/
 
-
-# Certificats et CLés générés
-keys
+# Certificats et clés : dépôt public, aucun ne doit y entrer
 keys/
-certificate
 certificate/
+crl/
+*.pem
+*.key
+*.crt
+*.cer
+*.csr
+*.crl
+*.p12
+*.pfx
 
-# Dossier temporaires
-tmp
+# Paquets construits. Ne jamais suivre build/ : pip y reprend l'ancien code
+# quand il installe une archive du dépôt.
+build/
+dist/
+*.egg-info/
+/cheetahpki-*/
+
+# Dossiers temporaires
 tmp/
-
-
-
 
 # Tests
 .pytest_cache/

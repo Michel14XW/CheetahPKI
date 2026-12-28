@@ -1,13 +1,14 @@
 from cryptography import x509
 
+from ._load import load_certificate, read_file
+
 
 def _load_cert(cert_pem: bytes):
-    return x509.load_pem_x509_certificate(cert_pem)
+    return load_certificate(cert_pem, "Certificat")
 
 
 def _read_path(cert_pem_path: str) -> bytes:
-    with open(cert_pem_path, "rb") as cert_file:
-        return cert_file.read()
+    return read_file(cert_pem_path, "Certificat")
 
 
 # ---------------------------------------------------------------------------

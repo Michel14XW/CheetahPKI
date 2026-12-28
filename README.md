@@ -1,12 +1,16 @@
 # CheetahPKI
 
-**Version** : 0.0.24
+**Version** : 0.0.25
 **Auteur** : Michel KPEKPASSI | [GitHub](https://github.com/Michel14XW/cheetahpki)
 **Licence** : MIT | Python ≥ 3.11
 
 CheetahPKI est une bibliothèque Python de cryptographie PKI pour générer des paires de clés, créer et signer des certificats X.509, publier des CRL, vérifier la révocation via OCSP, extraire les métadonnées d'un certificat, calculer des empreintes et analyser des CSR.
 
 Conçue pour être utilisée en backend Django (projet vXtend-PKI v3) mais utilisable dans tout projet Python.
+
+> **Nouveau en 0.0.25** — **Corrections de sécurité** : client OCSP, fichiers et mots de
+> passe des clés, messages d'erreur. Certaines changent le comportement : lire
+> « Ruptures » dans [CHANGELOG.md](CHANGELOG.md) avant de mettre à jour.
 
 > **Nouveau en 0.0.24** — Certificat de **CA intermédiaire conforme RFC 5280** :
 > BasicConstraints et KeyUsage **critiques**, **plus d'ExtendedKeyUsage** par défaut
@@ -22,7 +26,7 @@ Conçue pour être utilisée en backend Django (projet vXtend-PKI v3) mais utili
 > - **`key_usage`**, **`extended_key_usage`** et **`subject`** sur `createSignedCertFromBytes`,
 >   `createSignedCert` et `createSignedCertHybrid` (optionnels, rétrocompatibles).
 > - **`extra_extensions` remplace** désormais l'extension par défaut de même OID au lieu de lever
->   « This extension has already been set » ; `x509.ExtendedKeyUsage([])` = pas d'EKU.
+>   « This extension has already been set » ; `NO_EXTENDED_KEY_USAGE` = pas d'EKU.
 > - **4 nouveaux profils** : `xroad_sign`, `xroad_auth`, `ocsp_signing`, `timestamping`
 >   + helper `certificate_profile_kwargs(profile)`.
 > - Reprise du **DN d'un CSR tel quel** (`subject=csr.subject` : `serialNumber`, `C` non standard…).
@@ -108,9 +112,11 @@ Conçue pour être utilisée en backend Django (projet vXtend-PKI v3) mais utili
 | SLH-DSA-SHA2-128f/128s/192f/256f | Haché | 1–5 | FIPS 205 | 🧪 Expérimental |
 | SLH-DSA-SHAKE-128f/256f | Haché | 1–5 | FIPS 205 | 🧪 Expérimental |
 
-> **Production :** installer `liboqs-python` (`pip install liboqs-python`) qui
-> fournit toutes les familles ci-dessus via la bibliothèque C
-> [liboqs](https://openquantumsafe.org/). Sans liboqs, un **fallback Python natif**
+> **Production :** installer d'abord la bibliothèque C
+> [liboqs](https://openquantumsafe.org/), puis `liboqs-python` (voir
+> [Installation](#installation)), qui fournit toutes les familles ci-dessus. Si la
+> bibliothèque C manque, `import cheetahpki` la télécharge et la compile, et peut
+> arrêter le programme. Sans liboqs-python, un **fallback Python natif**
 > couvre **uniquement ML-DSA-65** — il est *interne-cohérent* (sign/verify
 > fonctionnent) mais **non interopérable** et **non audité** : RECHERCHE / DÉMO
 > uniquement, jamais en production. Voir [Post-quantique (0.0.18)](#post-quantique-018).
@@ -145,27 +151,26 @@ from cheetahpki import SUPPORTED_PQC_ALGORITHMS, PQC_ALGORITHMS, PQC_BACKEND
 # Depuis GitHub (branche main)
 pip install git+https://github.com/Michel14XW/cheetahpki.git
 
-# Depuis une archive locale
-pip install dist/cheetahpki-0.0.24.tar.gz
-# ou en wheel
-pip install dist/cheetahpki-0.0.24-py3-none-any.whl
-
-# Avec le backend post-quantique de production (liboqs-python ; la bibliothèque
-# C liboqs doit être installée, cf. OQS_INSTALL_PATH)
-pip install "cheetahpki[pqc]"
+# Avec le backend post-quantique de production (liboqs-python), toujours depuis ce
+# dépôt. Installer AVANT la bibliothèque C liboqs 0.17.0 (cf. OQS_INSTALL_PATH)
+pip install "cheetahpki[pqc] @ git+https://github.com/Michel14XW/cheetahpki.git"
 
 # En mode éditable (dev local) + outils de test
 pip install -e ".[test]"        # ou : pip install -r requirements-dev.txt
 python -m pytest tests/
 ```
 
+> **En production, figer la version.** `main` peut contenir des ruptures (voir
+> `CHANGELOG.md`). Ajouter à l'adresse `@` et une étiquette publiée dans ce dépôt, ou
+> l'empreinte complète d'un commit : `...cheetahpki.git@<étiquette ou commit>`.
+
 **Dépendances** (0.0.23) :
 
 | Type | Paquet | Rôle |
 |------|--------|------|
-| obligatoire | `cryptography>=50.0.0` | Tout le moteur X.509 / clés / CRL / OCSP. Plancher de sécurité : les versions antérieures ont des vulnérabilités connues (pip-audit). |
-| optionnel `[pqc]` | `liboqs-python>=0.14` | Backend PQC de production (ML-DSA, Falcon, SLH-DSA). Sans lui : fallback Python natif ML-DSA-65 (R&D). |
-| optionnel `[test]` | `pytest>=8` | Suite `tests/`. |
+| obligatoire | `cryptography>=50.0.0,<52` | Tout le moteur X.509 / clés / CRL / OCSP. Plancher de sécurité : les versions antérieures ont des vulnérabilités connues (pip-audit). Plafond : seules les versions majeures testées (50 et 51) sont acceptées. |
+| optionnel `[pqc]` | `liboqs-python>=0.17.0` | Backend PQC de production (ML-DSA, Falcon, SLH-DSA). Sans lui : fallback Python natif ML-DSA-65 (R&D). |
+| optionnel `[test]` | `pytest>=9.0.3` | Suite `tests/`. |
 
 Le client OCSP (`checkOCSPStatus`) n'utilise que la bibliothèque standard (`urllib`).
 
@@ -230,18 +235,66 @@ priv, pub = generateKeyPair(uid="frank", algorithm="Ed448")
 
 | Paramètre | Type | Défaut | Description |
 |-----------|------|--------|-------------|
-| `uid` | str | — | Identifiant unique du propriétaire (utilisé dans le nom de fichier). |
+| `uid` | str | — | Identifiant unique du propriétaire (utilisé dans le nom de fichier). Lettres, chiffres, espace et `. _ - @ +` ; un chemin est refusé (`ValueError`). |
 | `key_size` | int | 4096 | Taille RSA en bits (ignoré pour EC/Ed*). |
 | `key_directory` | str | `"tmp/keys"` | Répertoire de sortie. |
-| `private_key_password` | str | None | Chiffrement PEM de la clé privée (optionnel). |
+| `private_key_password` | str | None | Chiffre la clé privée. `None` : clé en clair. Une chaîne vide est refusée. |
 | `algorithm` | str | `"RSA"` | `"RSA"`, `"EC"`, `"Ed25519"`, `"Ed448"`. |
 | `curve` | str | `"P-256"` | Courbe EC uniquement : `"P-256"`, `"P-384"`, `"P-521"`. |
+| `overwrite` | bool | `False` | Remplacer une paire existante du même `uid`. L'ancienne clé privée est alors perdue. |
 
 **Retourne :** `(private_key_path: str, public_key_path: str)`
 
+**Clé existante :** si l'un des deux fichiers existe déjà, `KeySaveError` et rien
+n'est écrit, sauf avec `overwrite=True`. Sous Windows, « Alice » et « alice »
+désignent le même fichier.
+
+**Après un arrêt brutal** (`kill`, coupure de courant), l'ancienne clé privée n'est
+jamais perdue, mais la clé publique peut être seule, ou ne plus correspondre à la clé
+privée. L'appel suivant refuse d'écrire et le dit ; avec un autre mot de passe, il ne
+peut pas comparer les deux clés.
+
+- **Clé publique seule** : la nouvelle clé privée n'existe que dans un fichier `.tmp`.
+  Vérifier que la clé privée n'est pas rangée ailleurs, puis relancer la génération avec
+  `overwrite=True`.
+- **Clé privée présente** : ne pas utiliser `overwrite=True` si elle sert, mais
+  recalculer la clé publique.
+
+```bash
+openssl pkey -in alice_private_key.pem -pubout -out alice_public_key.pem
+```
+
+Supprimer ensuite les fichiers `cheetahpki-*.tmp` du dossier : ils peuvent contenir une
+clé privée, aussi protégée que l'originale.
+
+**Appels simultanés :** le dossier est verrouillé pendant l'écriture. Certains partages
+réseau ne connaissent pas ce verrou. Garder le dossier en mode 700 : un autre compte
+qui peut le lire peut bloquer l'écriture (erreur au bout de 10 secondes, rien n'est
+perdu).
+
+**Droits des fichiers :** la clé privée n'est lisible que par le compte qui l'a
+créée, dès la création du fichier : mode 600, ou liste d'accès fermée sous Windows
+(propriétaire, système, administrateurs). Le dossier est en mode 700 s'il est créé
+par la fonction. Un disque sans droits d'accès (FAT, certains partages réseau)
+n'offre pas cette protection. Sans mot de passe, un `UserWarning` est émis.
+
 **Format des clés générées :**
-- RSA → PEM `TraditionalOpenSSL` (compatibilité OpenSSL maximale).
-- EC / Ed25519 / Ed448 → PEM `PKCS8` (standard NIST / RFC 5958).
+- RSA sans mot de passe → PEM `TraditionalOpenSSL` (`BEGIN RSA PRIVATE KEY`).
+- EC / Ed25519 / Ed448 sans mot de passe → PEM `PKCS8` (RFC 5958).
+- Avec mot de passe, tous les algorithmes → PEM `PKCS8` chiffré (`BEGIN ENCRYPTED
+  PRIVATE KEY`) : AES-256-CBC, clé tirée du mot de passe par 600 000 tours de
+  PBKDF2-HMAC-SHA256. Lire une telle clé prend une fraction de seconde.
+
+> **Clés avec mot de passe créées jusqu'en 0.0.24** — Elles restent lisibles, mais
+> protègent mal le mot de passe : ancien format pour RSA, 2 048 tours seulement pour
+> EC, Ed25519 et Ed448. Les rechiffrer :
+>
+> ```bash
+> openssl pkcs8 -topk8 -v2 aes-256-cbc -iter 600000 -in ancienne.pem -out nouvelle.pem
+> ```
+>
+> L'ancien fichier reste exploitable tant qu'il existe : le supprimer, ainsi que ses
+> copies.
 
 > **Tip Vault** — Pour stocker la clé privée dans HashiCorp Vault, générez dans un répertoire temporaire, lisez le PEM, envoyez-le dans Vault, puis supprimez le fichier :
 >
@@ -344,6 +397,16 @@ cert_path = createSignedCert(
 
 > **Note** — Si `ocsp_url`, `ca_issuers_url` ou `crl_url` est omis, l'extension
 > correspondante n'est pas injectée. Rétrocompatibilité totale avec les appels existants.
+
+> **Fichier de sortie** (certificats racine, intermédiaire et final) — Un certificat
+> existant n'est jamais remplacé, sauf avec `overwrite=True` ; sinon
+> `CertificateSaveError`, avant toute signature. Sans `output_filename`, le fichier
+> s'appelle `<pseudo>_certificate.pem` : `pseudo` ne peut alors contenir ni `/`, ni
+> `\`, ni `:`, ni leurs principales imitations Unicode, ni caractère invisible ou qui
+> inverse le sens de lecture (`ValueError`), ni, sous Windows, `* ? < > |` et guillemets. Deux lettres d'alphabets
+> différents peuvent encore se ressembler : ne pas se fier au seul nom. Certificat
+> générique (`*.exemple.tg`) sous Windows : donner `output_filename`. `output_filename`
+> accepte un chemin : ne pas y mettre une saisie d'utilisateur sans la contrôler.
 
 ---
 
@@ -751,7 +814,29 @@ où `status ∈ {"GOOD", "REVOKED", "UNKNOWN"}` et `revocation_reason` est l'une
 des valeurs de `SUPPORTED_REVOCATION_REASONS` (ou `None` si non révoqué).
 
 `OCSPCheckError` couvre : échec réseau, réponse OCSP malformée, statut non
-SUCCESSFUL (MALFORMED_REQUEST, INTERNAL_ERROR, TRY_LATER, …).
+SUCCESSFUL (MALFORMED_REQUEST, INTERNAL_ERROR, TRY_LATER, …) et **réponse non
+prouvée**. Ne jamais traiter cette erreur comme un statut `GOOD`.
+
+Avant de rendre un statut, la fonction vérifie :
+
+- l'adresse (`http` ou `https`) et la taille de la réponse (64 Ko au plus) ;
+- le signataire : la CA émettrice, ou un répondeur délégué dont le certificat
+  est émis directement par elle, valide, avec l'usage `OCSPSigning` ;
+- la signature : RSA (PKCS#1 v1.5 ou PSS), ECDSA, Ed25519 ou Ed448. SHA-1 et MD5 sont
+  refusés ;
+- le certificat concerné : numéro de série et empreintes de l'émetteur ;
+- les dates `thisUpdate` et `nextUpdate` ;
+- le nonce, s'il est renvoyé.
+
+| Paramètre facultatif | Défaut | Rôle |
+|---|---|---|
+| `responder_cert_pem` | `None` | Certificat du répondeur délégué, s'il ne l'envoie pas. Mêmes contrôles. |
+| `max_age_seconds` | `86400` | Âge maximal d'une réponse sans `nextUpdate`. |
+| `clock_skew_seconds` | `300` | Écart d'horloge toléré. |
+
+Limites : la révocation du certificat du répondeur délégué n'est pas contrôlée.
+Si le répondeur ne renvoie pas le nonce, une ancienne réponse peut être rejouée
+jusqu'à son `nextUpdate`.
 
 ### Profils d'extensions — `DEFAULT_EXTENSIONS_BY_PROFILE`
 
@@ -786,8 +871,9 @@ cert_pem = createSignedCertFromBytes(
 > **OID unique / remplacement (0.0.22)** : X.509 interdit deux extensions du
 > même OID. Depuis 0.0.22, une extension de `extra_extensions` dont l'OID est
 > déjà posé par défaut (KeyUsage, EKU `serverAuth+clientAuth`, SAN, AIA…)
-> **remplace** l'extension par défaut. Convention : `x509.ExtendedKeyUsage([])`
-> retire l'EKU (aucune extension EKU encodée). Jusqu'à 0.0.21, cela levait
+> **remplace** l'extension par défaut. `NO_EXTENDED_KEY_USAGE` (importable depuis
+> `cheetahpki`) retire l'EKU ; `x509.ExtendedKeyUsage([])` ne marche plus avec
+> `cryptography` 51. Jusqu'à 0.0.21, cela levait
 > « This extension has already been set ».
 
 #### Profils 0.0.22 (X-Road, OCSP délégué, TSA)
@@ -863,7 +949,7 @@ cert_pem = createSignedCertFromBytes(..., extra_extensions=custom_profile)
 | `CertificateFileNotFoundError` | Fichier certificat introuvable. |
 | `CertificateFileEmptyError` | Fichier certificat vide. |
 | `CertificateLoadError` | Impossible de charger le certificat (format invalide). |
-| `CertificateSaveError` | Impossible d'enregistrer le certificat. |
+| `CertificateSaveError` | Impossible d'enregistrer le certificat, ou fichier existant sans `overwrite=True`. Si le certificat est déjà signé, il est dans l'attribut `certificate_pem` ; sinon `None`. |
 | `CertificateSigningError` | Erreur lors de la signature du certificat. |
 | `InvalidCertificateError` | Certificat structurellement invalide. |
 | `CertificateDateError` | Dates de validité incohérentes. |
@@ -873,14 +959,16 @@ cert_pem = createSignedCertFromBytes(..., extra_extensions=custom_profile)
 | `PublicKeyLoadError` | Impossible de charger la clé publique. |
 | `InvalidKeySizeError` | Taille de clé RSA invalide (acceptées : 2048, 4096). |
 | `KeyPairGenerationError` | Erreur générale lors de la génération de la paire. |
-| `KeySaveError` | Impossible d'enregistrer la clé sur le filesystem. |
+| `KeySaveError` | Impossible d'enregistrer la clé, ou fichier existant sans `overwrite=True`. |
 | `DirectoryCreationError` | Impossible de créer le répertoire de sortie. |
 | `UnsupportedAlgorithmError` | Algorithme ou courbe non supporté (voir `SUPPORTED_ALGORITHMS`, `SUPPORTED_CURVES`). |
-| `OCSPCheckError` *(0.0.16)* | Échec d'une vérification OCSP — réseau, réponse malformée, statut non SUCCESSFUL. |
+| `OCSPCheckError` *(0.0.16)* | Échec d'une vérification OCSP — réseau, réponse malformée, statut non SUCCESSFUL, signature, signataire, certificat ou dates refusés. |
 
 ---
 
 ## Changelog
+
+À partir de la 0.0.25 : [CHANGELOG.md](CHANGELOG.md).
 
 ### 0.0.24 (2026-11-04)
 
