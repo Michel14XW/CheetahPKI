@@ -729,7 +729,8 @@ def load_pqc_private_key_pem(pem: bytes, password: Optional[str] = None) -> Tupl
     if failure:
         raise failure
     if label == _STANDARD_ENC_PRIV_LABEL:
-        loaded = _mldsa_secret(load_private_key(pem, password, "Clé privée PQC"))
+        loaded = _mldsa_secret(
+            load_private_key(pem, password, "Clé privée PQC", PrivateKeyLoadError))
         if loaded is None:
             raise PrivateKeyLoadError("Cette clé privée n'est pas post-quantique.")
         return loaded
