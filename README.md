@@ -752,7 +752,28 @@ où `status ∈ {"GOOD", "REVOKED", "UNKNOWN"}` et `revocation_reason` est l'une
 des valeurs de `SUPPORTED_REVOCATION_REASONS` (ou `None` si non révoqué).
 
 `OCSPCheckError` couvre : échec réseau, réponse OCSP malformée, statut non
-SUCCESSFUL (MALFORMED_REQUEST, INTERNAL_ERROR, TRY_LATER, …).
+SUCCESSFUL (MALFORMED_REQUEST, INTERNAL_ERROR, TRY_LATER, …) et **réponse non
+prouvée**. Ne jamais traiter cette erreur comme un statut `GOOD`.
+
+Avant de rendre un statut, la fonction vérifie :
+
+- l'adresse (`http` ou `https`) et la taille de la réponse (64 Ko au plus) ;
+- le signataire : la CA émettrice, ou un répondeur délégué dont le certificat
+  est émis directement par elle, valide, avec l'usage `OCSPSigning` ;
+- la signature (SHA-1, MD5 et RSA-PSS sont refusés) ;
+- le certificat concerné : numéro de série et empreintes de l'émetteur ;
+- les dates `thisUpdate` et `nextUpdate` ;
+- le nonce, s'il est renvoyé.
+
+| Paramètre facultatif | Défaut | Rôle |
+|---|---|---|
+| `responder_cert_pem` | `None` | Certificat du répondeur délégué, s'il ne l'envoie pas. Mêmes contrôles. |
+| `max_age_seconds` | `86400` | Âge maximal d'une réponse sans `nextUpdate`. |
+| `clock_skew_seconds` | `300` | Écart d'horloge toléré. |
+
+Limites : la révocation du certificat du répondeur délégué n'est pas contrôlée.
+Si le répondeur ne renvoie pas le nonce, une ancienne réponse peut être rejouée
+jusqu'à son `nextUpdate`.
 
 ### Profils d'extensions — `DEFAULT_EXTENSIONS_BY_PROFILE`
 
@@ -877,7 +898,7 @@ cert_pem = createSignedCertFromBytes(..., extra_extensions=custom_profile)
 | `KeySaveError` | Impossible d'enregistrer la clé sur le filesystem. |
 | `DirectoryCreationError` | Impossible de créer le répertoire de sortie. |
 | `UnsupportedAlgorithmError` | Algorithme ou courbe non supporté (voir `SUPPORTED_ALGORITHMS`, `SUPPORTED_CURVES`). |
-| `OCSPCheckError` *(0.0.16)* | Échec d'une vérification OCSP — réseau, réponse malformée, statut non SUCCESSFUL. |
+| `OCSPCheckError` *(0.0.16)* | Échec d'une vérification OCSP — réseau, réponse malformée, statut non SUCCESSFUL, signature, signataire, certificat ou dates refusés. |
 
 ---
 
