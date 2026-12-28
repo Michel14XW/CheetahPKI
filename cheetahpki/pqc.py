@@ -557,6 +557,9 @@ _PQC_PRIV_LABEL = "PRIVATE KEY"
 _PQC_ENC_PRIV_LABEL = "PQC ENCRYPTED PRIVATE KEY"
 # OID maison pour le conteneur chiffré (PBKDF2-SHA256 + AES-256-GCM)
 _PQC_ENC_CONTAINER_OID = "1.3.6.1.4.1.99999.1.1"
+# Format 2 (0.1.0) : tout ce qui précède `ciphertext` est protégé par AES-GCM. Le
+# format 1, sans numéro, laissait changer le nom de l'algorithme sans le mot de passe.
+_PQC_ENC_FORMAT = 2
 _PBKDF2_ITERS = 600_000
 # Bornes à la lecture : les clés écrites jusqu'en 0.0.24 ont 200 000 tours. Trop
 # peu trahit un fichier affaibli ; trop bloquerait le programme.
@@ -641,12 +644,15 @@ def _encrypt_secret_pem(algorithm: str, raw_secret_key: bytes, password: str) ->
     Conteneur DER :
         SEQUENCE {
             OID            <_PQC_ENC_CONTAINER_OID>,
+            format         INTEGER,           -- 2 ; absent dans le format 1
             algorithm      UTF8String,        -- nom canonique PQC
             iterations     INTEGER,
             salt           OCTET STRING (16),
             nonce          OCTET STRING (12),
             ciphertext     OCTET STRING       -- AES-GCM(secret) || tag
         }
+
+    Les champs avant `ciphertext`, tels qu'encodés, sont les données associées d'AES-GCM.
     """
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
@@ -656,16 +662,16 @@ def _encrypt_secret_pem(algorithm: str, raw_secret_key: bytes, password: str) ->
     nonce = os.urandom(12)
     kdf = PBKDF2HMAC(algorithm=_h.SHA256(), length=32, salt=salt, iterations=_PBKDF2_ITERS)
     key = kdf.derive(password.encode("utf-8"))
-    ciphertext = AESGCM(key).encrypt(nonce, raw_secret_key, None)
-    der = _der_seq(
+    header = b"".join((
         _der_oid(_PQC_ENC_CONTAINER_OID),
+        _der_int(_PQC_ENC_FORMAT),
         _der_utf8(algorithm),
         _der_int(_PBKDF2_ITERS),
         _der_octet(salt),
         _der_octet(nonce),
-        _der_octet(ciphertext),
-    )
-    return _b64_pem(_PQC_ENC_PRIV_LABEL, der)
+    ))
+    ciphertext = AESGCM(key).encrypt(nonce, raw_secret_key, header)
+    return _b64_pem(_PQC_ENC_PRIV_LABEL, _der_seq(header, _der_octet(ciphertext)))
 
 
 def load_pqc_public_key_pem(pem: bytes) -> Tuple[str, bytes]:
@@ -732,10 +738,18 @@ def _decrypt_secret_der(der: bytes, password: str) -> Tuple[str, bytes]:
 
     _, body, _ = _read_tlv(der)
     _, _oid, off = _read_tlv(body)
+    tag, field_bytes, after_format = _read_tlv(body, off)
+    has_format = tag == 0x02  # INTEGER ; le format 1 commence par le nom (UTF8String)
+    if has_format:
+        if int.from_bytes(field_bytes, "big") != _PQC_ENC_FORMAT:
+            raise PrivateKeyLoadError(
+                "Clé chiffrée dans un format inconnu : mettre cheetahpki à jour.")
+        off = after_format
     _, alg_bytes, off = _read_tlv(body, off)
     _, iters_bytes, off = _read_tlv(body, off)
     _, salt, off = _read_tlv(body, off)
     _, nonce, off = _read_tlv(body, off)
+    header = body[:off] if has_format else None
     _, ciphertext, _ = _read_tlv(body, off)
     algorithm = alg_bytes.decode("utf-8")
     iterations = int.from_bytes(iters_bytes, "big")
@@ -747,7 +761,7 @@ def _decrypt_secret_der(der: bytes, password: str) -> Tuple[str, bytes]:
     kdf = PBKDF2HMAC(algorithm=_h.SHA256(), length=32, salt=salt, iterations=iterations)
     key = kdf.derive(password.encode("utf-8"))
     try:
-        raw_secret = AESGCM(key).decrypt(nonce, ciphertext, None)
+        raw_secret = AESGCM(key).decrypt(nonce, ciphertext, header)
     except Exception:
         raise PrivateKeyLoadError("Mot de passe incorrect ou clé corrompue.")
     return resolve_pqc_algorithm(algorithm), raw_secret

@@ -18,6 +18,10 @@ L'historique jusqu'à la 0.0.24 est dans le `README.md`.
   ML-DSA-65. Une clé du repli Python est refusée (`UnsupportedAlgorithmError`), sauf sans
   liboqs avec `allow_experimental=True`. `PQCSigner.verify` répond `False`.
 
+- **Clés post-quantiques avec mot de passe** : nouveau format, illisible par la 0.0.25 et
+  avant. Le nom de l'algorithme y est protégé : changer `ML-DSA-65` en `ML-DSA-87` dans
+  le fichier passait inaperçu. Les anciennes clés restent lisibles, sans cette protection.
+
 ### Corrections
 - **`import cheetahpki` ne charge plus liboqs-python**, qui téléchargeait et compilait la
   bibliothèque C si elle manquait, puis arrêtait le programme en cas d'échec. Il est
