@@ -26,7 +26,9 @@ setup(
         # Backend post-quantique de production (module `oqs`). Nécessite la
         # bibliothèque C liboqs (variable OQS_INSTALL_PATH). Sans lui, le
         # module `pqc` bascule sur le fallback Python natif (ML-DSA-65, R&D).
-        "pqc": ["liboqs-python>=0.14"],
+        # Minimum : jusqu'à 0.16.0.1, signature ML-DSA falsifiable avec une clé publique
+        # trop courte (GHSA-w696-4vrr-x6x3) ; failles dans liboqs avant 0.17.0.
+        "pqc": ["liboqs-python>=0.17.0"],
         "test": ["pytest>=9.0.3"],
     },
     python_requires=">=3.11",

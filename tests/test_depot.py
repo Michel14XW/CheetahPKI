@@ -49,6 +49,13 @@ class Versions(unittest.TestCase):
         minimum, plafond = re.fullmatch(r"cryptography>=([\d.]+),<(\d+)", exigence).groups()
         ci = lire(".github/workflows/tests.yml")
         self.assertIn(f'"=={minimum}", ">={int(plafond) - 1},<{plafond}"', ci)
+        pqc = re.search(r'"pqc": \["(.+?)"\]', lire("setup.py"))[1]
+        self.assertIn(f"`{pqc}`", lire("README.md"))
+
+    def test_versions_vulnerables_de_liboqs_refusees(self):
+        """Jusqu'à 0.16.0.1, une signature ML-DSA peut être falsifiée."""
+        minimum = re.search(r'"pqc": \["liboqs-python>=([\d.]+)"\]', lire("setup.py"))[1]
+        self.assertGreaterEqual(tuple(map(int, minimum.split("."))), (0, 17))
 
 
 class Readme(unittest.TestCase):

@@ -2,4 +2,4 @@
 -r requirements.txt
 pytest>=9.0.3
 # Optionnel — backend post-quantique de production (nécessite la lib C liboqs) :
-# liboqs-python>=0.14
+# liboqs-python>=0.17.0
