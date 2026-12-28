@@ -799,7 +799,9 @@ Une clé publique post-quantique dont la longueur n'est pas celle de la norme es
 
 ### CA post-quantique sans son certificat — `createSignedCertPQC`
 
-Le nom de la CA est donné dans `ca_subject`. L'e-mail du sujet va dans le SAN.
+Le nom de la CA est donné dans `ca_subject`. L'e-mail du sujet va dans le SAN. Pour une CA
+créée par un autre logiciel, préférer `createSignedCertHybrid` : elle lit le nom et
+l'identifiant de clé dans le certificat de la CA.
 
 ```python
 from cheetahpki import createSignedCertPQC
@@ -860,6 +862,7 @@ Dictionnaire `{nom canonique -> métadonnées}` : `oid`, `family`, `type`
    | `raw_secret_key` de ML-DSA : 2 560, 4 032 ou 4 896 octets | Graine de 32 octets |
    | `createSignedCertPQC` avec un `ca_algorithm` qui n'est pas celui de la clé | `ValueError` |
    | Signer avec une clé qui n'est pas celle du certificat de la CA, RSA et EC compris | `CertificateSigningError` |
+   | `getCertificateInfo(...)["key_algorithm"] == "UNKNOWN"` | Nom de l'algorithme, à défaut son OID |
    | Signer avec une CA à clé RSA-PSS | `UnsupportedAlgorithmError` : le résultat était refusé par OpenSSL |
 
 4. **Garder liboqs seulement** pour Falcon, SLH-DSA ou d'anciennes clés ML-DSA, en 0.17.0
