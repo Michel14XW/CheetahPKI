@@ -123,7 +123,7 @@ class NomDeLAlgorithmeProtege(unittest.TestCase):
         tours = pqc._der_int(600_000)
         for avant, apres in ((b"ML-DSA-65", b"ML-DSA-87"), (tours, tours[:-1] + b"\x01")):
             with self.subTest(avant=avant), \
-                    self.assertRaisesRegex(PrivateKeyLoadError, "incorrect ou clé corrompue"):
+                    self.assertRaisesRegex(PrivateKeyLoadError, "incorrect ou clé abîmée"):
                 load_pqc_private_key_pem(self.modifier(self.pem, avant, apres), MDP)
 
     def test_numero_de_format_retire_ou_inconnu(self):
@@ -133,7 +133,7 @@ class NomDeLAlgorithmeProtege(unittest.TestCase):
             load_pqc_private_key_pem(inconnu, MDP)
         etiquette, der = pqc._pem_to_der(self.pem, "PQC ENCRYPTED PRIVATE KEY")
         corps = pqc._read_tlv(der)[1].replace(numero, numero[:-3], 1)
-        with self.assertRaisesRegex(PrivateKeyLoadError, "incorrect ou clé corrompue"):
+        with self.assertRaisesRegex(PrivateKeyLoadError, "incorrect ou clé abîmée"):
             load_pqc_private_key_pem(pqc._b64_pem(etiquette, pqc._der_seq(corps)), MDP)
 
     def test_ancien_format_toujours_lisible(self):

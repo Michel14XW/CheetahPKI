@@ -21,25 +21,34 @@ from .exceptions import CertificateSigningError, PrivateKeyLoadError
 NO_HASH_KEYS = (ed25519.Ed25519PrivateKey, ed448.Ed448PrivateKey, mldsa.MLDSA44PrivateKey,
                 mldsa.MLDSA65PrivateKey, mldsa.MLDSA87PrivateKey)
 
+# AES-CBC ne contrôle pas la clé : un mauvais mot de passe semble la déchiffrer environ une
+# fois sur 256, puis elle est illisible. Un seul motif pour les deux cas.
+WRONG_PASSWORD = "mot de passe incorrect ou clé abîmée"
+
 # Début du message de `cryptography` -> motif fixe.
 _REASONS = (
     ("Password was not given", "mot de passe requis, la clé est chiffrée"),
     ("Password was given", "mot de passe fourni, mais la clé n'est pas chiffrée"),
-    ("Incorrect password", "mot de passe incorrect"),
+    ("Incorrect password", WRONG_PASSWORD),
     ("Valid PEM but no", "PEM valide, mais pas du type attendu"),
     ("Unable to load PEM", "PEM mal formé, vérifier les lignes BEGIN et END et les "
                            "retours à la ligne"),
 )
 
 
-def reason(exc: Exception) -> str:
-    """Motif fixe pour `exc`. Rien n'est repris de son message."""
+def reason(exc: Exception, unreadable: str = None) -> str:
+    """Motif fixe pour `exc`. Rien n'est repris de son message.
+
+    `unreadable` : motif d'un contenu illisible, sinon le type de l'erreur est donné.
+    """
     if isinstance(exc, UnicodeEncodeError):
         return "mot de passe contenant un caractère invalide en UTF-8"
     text = str(exc)
     for start, motif in _REASONS:
         if text.startswith(start):
             return motif
+    if unreadable and isinstance(exc, ValueError):
+        return unreadable
     return f"contenu illisible ({type(exc).__name__})"
 
 
@@ -76,7 +85,7 @@ def parse_ip(value):
     raise ValueError("Adresse IP invalide. Attendu : 192.0.2.1 ou 2001:db8::1, sans masque.")
 
 
-def load(loader, data, label: str, error=None):
+def load(loader, data, label: str, error=None, unreadable: str = None):
     """Retourne `loader(data)`. Un échec lève `error`, ou à défaut le type d'origine."""
     try:
         return loader(data)
@@ -84,7 +93,7 @@ def load(loader, data, label: str, error=None):
         if error is None:
             error = next((kind for kind in (TypeError, UnsupportedAlgorithm)
                           if isinstance(exc, kind)), ValueError)
-        failure = error(f"{label} : {reason(exc)}.")
+        failure = error(f"{label} : {reason(exc, unreadable)}.")
     raise failure
 
 
@@ -96,8 +105,9 @@ def load_private_key(pem: bytes, password, label: str, error=None):
             data, password=password.encode() if password else None)
 
     if not (isinstance(pem, bytes) and b"-----BEGIN PQC ENCRYPTED PRIVATE KEY-----" in pem):
+        encrypted = password and isinstance(pem, bytes) and b"ENCRYPTED" in pem
         try:
-            return load(loader, pem, label, error)
+            return load(loader, pem, label, error, WRONG_PASSWORD if encrypted else None)
         except Exception as exc:
             failure = exc
         # `cryptography` ne lit une clé ML-DSA que si elle contient la graine seule. OpenSSL

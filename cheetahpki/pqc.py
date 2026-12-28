@@ -864,7 +864,7 @@ def _decrypt_secret_der(der: bytes, password: str) -> Tuple[str, bytes]:
     try:
         raw_secret = AESGCM(key).decrypt(nonce, ciphertext, header)
     except Exception:
-        raise PrivateKeyLoadError("Mot de passe incorrect ou clé corrompue.")
+        raise PrivateKeyLoadError("Mot de passe incorrect ou clé abîmée.")
     return resolve_pqc_algorithm(algorithm), raw_secret
 
 

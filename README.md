@@ -731,8 +731,9 @@ standard = mldsa.MLDSA65PrivateKey.from_seed_bytes(graine).private_bytes(
 ```
 
 CheetahPKI relit ce format, et les clés ML-DSA écrites en clair par `openssl genpkey`.
-Une clé ML-DSA **chiffrée** par OpenSSL est refusée (« contenu illisible ») : OpenSSL y met
-aussi la forme développée, que `cryptography` ne lit pas. La convertir d'abord :
+Une clé ML-DSA **chiffrée** par OpenSSL est refusée, même avec le bon mot de passe
+(« mot de passe incorrect ou clé abîmée ») : OpenSSL y met aussi la forme développée, que
+`cryptography` ne lit pas. La convertir d'abord :
 
 ```bash
 openssl pkcs8 -topk8 -v2 aes-256-cbc -iter 600000 \

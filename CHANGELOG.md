@@ -45,6 +45,8 @@ Ferme les quatre défauts post-quantiques annoncés dans la 0.0.25. Guide : « P
 - **`getCertificateInfo` plantait sur tout certificat qui a un nom DNS**
   (`AttributeError`). **La 0.0.25 et les versions d'avant ont ce défaut** : passer à la
   0.1.0 pour lire ces certificats.
+- Mauvais mot de passe : une fois sur 256, l'erreur disait « contenu illisible ». Elle dit
+  toujours « mot de passe incorrect ou clé abîmée ». Une telle clé n'a jamais été acceptée.
 - `parseCsr` rendait les adresses IP sous la forme `<IPAddress(value=10.0.0.5)>`. Il rend
   `10.0.0.5`, que `createSignedCert` accepte.
 - **`import cheetahpki` ne charge plus liboqs-python**, qui téléchargeait et compilait la
