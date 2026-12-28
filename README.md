@@ -237,8 +237,13 @@ priv, pub = generateKeyPair(uid="frank", algorithm="Ed448")
 | `private_key_password` | str | None | Chiffrement PEM de la clé privée (optionnel). |
 | `algorithm` | str | `"RSA"` | `"RSA"`, `"EC"`, `"Ed25519"`, `"Ed448"`. |
 | `curve` | str | `"P-256"` | Courbe EC uniquement : `"P-256"`, `"P-384"`, `"P-521"`. |
+| `overwrite` | bool | `False` | Remplacer une paire existante du même `uid`. L'ancienne clé privée est alors perdue. |
 
 **Retourne :** `(private_key_path: str, public_key_path: str)`
+
+**Clé existante :** si l'un des deux fichiers existe déjà, `KeySaveError` et rien
+n'est écrit, sauf avec `overwrite=True`. Sous Windows, « Alice » et « alice »
+désignent le même fichier.
 
 **Droits des fichiers :** la clé privée n'est lisible que par le compte qui l'a
 créée, dès la création du fichier : mode 600, ou liste d'accès fermée sous Windows
@@ -363,6 +368,13 @@ cert_path = createSignedCert(
 
 > **Note** — Si `ocsp_url`, `ca_issuers_url` ou `crl_url` est omis, l'extension
 > correspondante n'est pas injectée. Rétrocompatibilité totale avec les appels existants.
+
+> **Fichier de sortie** (certificats racine, intermédiaire et final) — Un certificat
+> existant n'est jamais remplacé, sauf avec `overwrite=True` ; sinon
+> `CertificateSaveError`, avant toute signature. Sans `output_filename`, le fichier
+> s'appelle `<pseudo>_certificate.pem` : `pseudo` ne peut alors contenir ni `/`, ni
+> `\`, ni `:` (`ValueError`). `output_filename` accepte un chemin : ne pas y mettre une
+> saisie d'utilisateur sans la contrôler.
 
 ---
 
@@ -904,7 +916,7 @@ cert_pem = createSignedCertFromBytes(..., extra_extensions=custom_profile)
 | `CertificateFileNotFoundError` | Fichier certificat introuvable. |
 | `CertificateFileEmptyError` | Fichier certificat vide. |
 | `CertificateLoadError` | Impossible de charger le certificat (format invalide). |
-| `CertificateSaveError` | Impossible d'enregistrer le certificat. |
+| `CertificateSaveError` | Impossible d'enregistrer le certificat, ou fichier existant sans `overwrite=True`. |
 | `CertificateSigningError` | Erreur lors de la signature du certificat. |
 | `InvalidCertificateError` | Certificat structurellement invalide. |
 | `CertificateDateError` | Dates de validité incohérentes. |
@@ -914,7 +926,7 @@ cert_pem = createSignedCertFromBytes(..., extra_extensions=custom_profile)
 | `PublicKeyLoadError` | Impossible de charger la clé publique. |
 | `InvalidKeySizeError` | Taille de clé RSA invalide (acceptées : 2048, 4096). |
 | `KeyPairGenerationError` | Erreur générale lors de la génération de la paire. |
-| `KeySaveError` | Impossible d'enregistrer la clé sur le filesystem. |
+| `KeySaveError` | Impossible d'enregistrer la clé, ou fichier existant sans `overwrite=True`. |
 | `DirectoryCreationError` | Impossible de créer le répertoire de sortie. |
 | `UnsupportedAlgorithmError` | Algorithme ou courbe non supporté (voir `SUPPORTED_ALGORITHMS`, `SUPPORTED_CURVES`). |
 | `OCSPCheckError` *(0.0.16)* | Échec d'une vérification OCSP — réseau, réponse malformée, statut non SUCCESSFUL, signature, signataire, certificat ou dates refusés. |

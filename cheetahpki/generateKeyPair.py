@@ -6,7 +6,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa, ec
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.asymmetric.ed448 import Ed448PrivateKey
-from ._keyfiles import check_uid, make_private_directory, write_private_file
+from ._keyfiles import check_uid, make_private_directory, refuse_existing, write_file
 from .exceptions import (KeySaveError,
                          InvalidKeySizeError, KeyPairGenerationError,
                          DirectoryCreationError, UnsupportedAlgorithmError)
@@ -60,7 +60,8 @@ def _private_format(algorithm: str, encrypted: bool):
 
 def generateKeyPair(uid: str, key_size: int = 4096, key_directory: str = "tmp/keys",
                     private_key_password: str = None,
-                    algorithm: str = "RSA", curve: str = "P-256"):
+                    algorithm: str = "RSA", curve: str = "P-256",
+                    overwrite: bool = False):
     """
     Génère une paire de clés et les enregistre dans un sous-dossier avec l'UID du propriétaire.
 
@@ -77,6 +78,8 @@ def generateKeyPair(uid: str, key_size: int = 4096, key_directory: str = "tmp/ke
         private_key_password (str, optional): Mot de passe pour chiffrer la clé privée.
         algorithm (str): Algorithme de clé — "RSA" (défaut), "EC", "Ed25519", "Ed448".
         curve (str): Courbe pour ECDSA — "P-256" (défaut), "P-384", "P-521" (ignoré pour RSA/Ed25519/Ed448).
+        overwrite (bool): Remplacer les fichiers de même `uid`. L'ancienne clé privée est
+            alors perdue. Défaut : False, un fichier existant lève `KeySaveError`.
 
     Returns:
         tuple: (private_key_filename, public_key_filename)
@@ -85,7 +88,7 @@ def generateKeyPair(uid: str, key_size: int = 4096, key_directory: str = "tmp/ke
         DirectoryCreationError: Si le répertoire de destination ne peut pas être créé.
         InvalidKeySizeError: Si la taille de clé RSA est invalide.
         UnsupportedAlgorithmError: Si l'algorithme ou la courbe n'est pas supporté(e).
-        KeySaveError: Si une erreur survient lors de l'écriture des fichiers.
+        KeySaveError: Si un des deux fichiers existe déjà, ou ne peut pas être écrit.
         KeyPairGenerationError: Si la génération de la paire de clés échoue.
         ValueError: Si `uid` contient un chemin ou un caractère refusé.
 
@@ -98,6 +101,12 @@ def generateKeyPair(uid: str, key_size: int = 4096, key_directory: str = "tmp/ke
         make_private_directory(key_directory)
     except OSError as e:
         raise DirectoryCreationError(f"Erreur lors de la création du répertoire {key_directory}: {e}")
+
+    private_key_filename = os.path.join(key_directory, f"{uid}_private_key.pem")
+    public_key_filename = os.path.join(key_directory, f"{uid}_public_key.pem")
+    if not overwrite:
+        for filename in (private_key_filename, public_key_filename):
+            refuse_existing(filename, KeySaveError)
 
     try:
         if algorithm == "RSA":
@@ -146,25 +155,24 @@ def generateKeyPair(uid: str, key_size: int = 4096, key_directory: str = "tmp/ke
             stacklevel=2,
         )
 
-    private_key_filename = os.path.join(key_directory, f"{uid}_private_key.pem")
     try:
-        write_private_file(private_key_filename, private_key.private_bytes(
+        write_file(private_key_filename, private_key.private_bytes(
             encoding=serialization.Encoding.PEM,
             format=private_format,
             encryption_algorithm=encryption_algorithm
-        ))
+        ), private=True, overwrite=overwrite)
     except OSError as e:
         raise KeySaveError(f"Erreur lors de l'enregistrement de la clé privée dans {private_key_filename}: {e}")
 
     public_key = private_key.public_key()
-    public_key_filename = os.path.join(key_directory, f"{uid}_public_key.pem")
     try:
-        with open(public_key_filename, "wb") as f:
-            f.write(public_key.public_bytes(
-                encoding=serialization.Encoding.PEM,
-                format=serialization.PublicFormat.SubjectPublicKeyInfo
-            ))
-    except IOError as e:
+        write_file(public_key_filename, public_key.public_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PublicFormat.SubjectPublicKeyInfo
+        ), overwrite=overwrite)
+    except OSError as e:
+        if not overwrite:  # ne pas laisser une moitié de paire
+            os.unlink(private_key_filename)
         raise KeySaveError(f"Erreur lors de l'enregistrement de la clé publique dans {public_key_filename}: {e}")
 
     return private_key_filename, public_key_filename

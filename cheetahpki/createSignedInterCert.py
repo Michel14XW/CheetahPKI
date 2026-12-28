@@ -13,8 +13,8 @@ from .exceptions import (
     PrivateKeyFileNotFoundError,
     PrivateKeyLoadError,
     CertificateLoadError,
-    CertificateSaveError,
 )
+from ._keyfiles import certificate_path, default_certificate_name, save_certificate
 from ._load import load_certificate, load_private_key, load_public_key, read_file
 from ._name import is_valid_email, build_subject_name, build_san_general_names
 from .extensions import merge_extensions
@@ -193,16 +193,22 @@ def createSignedInterCert(
     crl_url: str = None,
     signature_hash: str = None,
     extra_extensions: list = None,
+    overwrite: bool = False,
 ):
     """
     Variante filesystem : lit les PEM depuis des fichiers, écrit le certificat
     intermédiaire signé sur disque et retourne son chemin.
+    Sans `output_filename`, le fichier porte le nom `pseudo`, qui ne doit alors pas
+    contenir de chemin (`ValueError`). Un fichier existant n'est remplacé qu'avec
+    `overwrite=True` ; sinon `CertificateSaveError`, avant toute signature.
     Pour une exécution 100% en mémoire, voir `createSignedInterCertFromBytes`.
     """
     public_key_path = os.path.abspath(public_key_path)
     ca_private_key_path = os.path.abspath(ca_private_key_path)
     ca_cert_path = os.path.abspath(ca_cert_path)
-    output_folder = os.path.abspath(output_folder)
+    output_path = certificate_path(
+        os.path.abspath(output_folder),
+        output_filename or default_certificate_name(pseudo), overwrite)
 
     public_key_pem = read_file(public_key_path, "Clé publique", PublicKeyFileNotFoundError)
     ca_cert_pem = read_file(ca_cert_path, "Certificat de la CA", CertificateLoadError)
@@ -231,18 +237,5 @@ def createSignedInterCert(
         extra_extensions=extra_extensions,
     )
 
-    output_filename = output_filename or f"{pseudo}_certificate.pem"
-    if not output_filename.endswith(".pem"):
-        output_filename += ".pem"
-    output_path = os.path.join(output_folder, output_filename)
-
-    try:
-        os.makedirs(output_folder, exist_ok=True)
-        with open(output_path, "wb") as f:
-            f.write(cert_pem)
-    except Exception as e:
-        raise CertificateSaveError(
-            f"Erreur lors de l'enregistrement du certificat ({output_path}) : {e}"
-        )
-
+    save_certificate(output_path, cert_pem, overwrite)
     return output_path

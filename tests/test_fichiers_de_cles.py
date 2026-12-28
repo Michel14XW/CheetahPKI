@@ -5,9 +5,11 @@ import sys
 import tempfile
 import unittest
 import warnings
+from pathlib import Path
 from unittest import mock
 
 import cheetahpki
+from cheetahpki import _keyfiles
 from cheetahpki import KeyPairResult, PQCKeyPairResult, generateKeyPair, generateKeyPairBytesEx
 
 MDP = "mot-de-passe-de-test"
@@ -27,9 +29,10 @@ class FichiersDeCles(unittest.TestCase):
     @unittest.skipIf(sys.platform == "win32", "droits POSIX ; Windows : test_ecriture_privee")
     def test_cle_privee_en_600_et_dossier_en_700(self):
         self.addCleanup(os.umask, os.umask(0))
-        for _ in range(2):  # création, puis remplacement
-            privee, publique = self.generer()
+        for remplacer in (False, True):
+            privee, publique = self.generer(overwrite=remplacer)
             self.assertEqual(stat.S_IMODE(os.stat(privee).st_mode), 0o600)
+            self.assertEqual(stat.S_IMODE(os.stat(publique).st_mode), 0o666)  # umask 0
             os.chmod(privee, 0o644)
         self.assertEqual(stat.S_IMODE(os.stat(self.dossier).st_mode), 0o700)
 
@@ -46,15 +49,57 @@ class FichiersDeCles(unittest.TestCase):
     def test_erreur_d_ecriture_annoncee(self):
         with mock.patch("os.replace", side_effect=OSError("disque plein")):
             with self.assertRaises(cheetahpki.KeySaveError):
+                self.generer(overwrite=True)
+        self.assertEqual(os.listdir(self.dossier), [])
+
+    def test_pas_de_moitie_de_paire(self):
+        """La clé publique ne peut pas être écrite : la privée ne reste pas seule."""
+        vrai = _keyfiles.write_file
+
+        def ecrire(chemin, contenu, *, private=False, overwrite=False):
+            if not private:
+                raise OSError("disque plein")
+            vrai(chemin, contenu, private=private, overwrite=overwrite)
+
+        with mock.patch.object(sys.modules["cheetahpki.generateKeyPair"], "write_file", ecrire):
+            with self.assertRaises(cheetahpki.KeySaveError):
                 self.generer()
         self.assertEqual(os.listdir(self.dossier), [])
+
+    def contenu(self):
+        return {nom: Path(self.dossier, nom).read_bytes() for nom in os.listdir(self.dossier)}
+
+    def test_cle_existante_jamais_ecrasee_sans_le_demander(self):
+        privee, publique = self.generer()
+        avant = self.contenu()
+        with self.assertRaisesRegex(cheetahpki.KeySaveError, "existe déjà.*overwrite=True"):
+            self.generer()
+        self.assertEqual(self.contenu(), avant)
+        self.assertEqual(self.generer(overwrite=True), (privee, publique))
+        self.assertTrue(all(self.contenu()[nom] != avant[nom] for nom in avant))
+
+    def test_une_seule_des_deux_cles_suffit_a_refuser(self):
+        for nom in ("alice_private_key.pem", "alice_public_key.pem"):
+            with self.subTest(present=nom):
+                os.makedirs(self.dossier, exist_ok=True)
+                Path(self.dossier, nom).write_bytes(b"existante")
+                with self.assertRaisesRegex(cheetahpki.KeySaveError, "existe déjà"):
+                    self.generer()
+                self.assertEqual(self.contenu(), {nom: b"existante"})
+                os.unlink(os.path.join(self.dossier, nom))
+
+    @unittest.skipUnless(sys.platform == "win32", "noms sans casse : Windows")
+    def test_meme_nom_a_la_casse_pres(self):
+        self.generer("Alice")
+        with self.assertRaisesRegex(cheetahpki.KeySaveError, "existe déjà"):
+            self.generer("alice")
 
     def test_avertit_sans_mot_de_passe(self):
         with self.assertWarnsRegex(UserWarning, "sans mot de passe"):
             self.generer(private_key_password=None)
         with warnings.catch_warnings():
             warnings.simplefilter("error")
-            self.generer()
+            self.generer("bob")
             generateKeyPairBytesEx(algorithm="EC")  # rien sur disque : pas d'avertissement
 
 

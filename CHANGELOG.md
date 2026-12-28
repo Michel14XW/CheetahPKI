@@ -20,6 +20,14 @@ L'historique jusqu'à la 0.0.24 est dans le `README.md`.
   au lieu de `BEGIN RSA PRIVATE KEY`. Un programme qui cherche l'ancien en-tête doit
   être adapté. Les clés sans mot de passe ne changent pas, et les anciennes restent
   lisibles ; le README explique comment les rechiffrer.
+- **Fichier existant** : `generateKeyPair`, `createSelfSignedRootCert`,
+  `createSignedInterCert` et `createSignedCert` ne remplacent plus une clé ou un
+  certificat. Elles lèvent `KeySaveError` ou `CertificateSaveError`, sauf avec
+  `overwrite=True`. Un renouvellement qui garde le même nom de fichier doit l'ajouter.
+  Les CRL sont toujours remplacées.
+- **`pseudo`** : sans `output_filename`, il sert de nom de fichier et ne peut plus
+  contenir `/`, `\`, `:` ni caractère de contrôle (`ValueError`). `../ca/inter`
+  remplaçait le certificat de la CA intermédiaire.
 
 ### Corrections
 - `import cheetahpki` échouait avec `cryptography` 51, y compris pour la 0.0.24.
@@ -36,9 +44,11 @@ L'historique jusqu'à la 0.0.24 est dans le `README.md`.
   CRL donnent maintenant un motif fixe. Les types d'exception ne changent pas ; un
   programme qui cherche un texte précis dans le message doit être adapté.
 - Une clé post-quantique en PEM sur une seule ligne est lue, comme les autres clés.
+- Le fichier de clé publique et les certificats ne suivent plus un lien symbolique.
 
 ### Ajouts
 - `NO_EXTENDED_KEY_USAGE`.
+- `overwrite` sur les quatre fonctions qui écrivent une clé ou un certificat.
 - `UserWarning` quand `generateKeyPair` enregistre une clé sans mot de passe.
 - Tests de référence du comportement de la 0.0.24, avec un répondeur OCSP local.
 - Tests automatiques sur GitHub (Linux et Windows, Python 3.11 à 3.13) et `pip-audit`.

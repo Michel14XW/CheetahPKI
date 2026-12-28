@@ -1,6 +1,7 @@
 """Tests de référence : comportement de la 0.0.24 qui ne doit PAS changer.
 
-Écrits avant les corrections de sécurité, ils doivent passer avant et après.
+Écrits avant les corrections de sécurité, ils doivent passer avant et après. Seule
+exception voulue : une clé existante n'est remplacée qu'avec `overwrite=True`.
 Lancer : ``python -m unittest discover -s tests`` ou ``python -m pytest tests/``
 """
 import datetime
@@ -94,7 +95,7 @@ class ReferenceCles(unittest.TestCase):
             contenus = []
             for _ in range(2):
                 priv, pub = cheetahpki.generateKeyPair("bob", key_directory=dossier,
-                                                       algorithm="EC")
+                                                       algorithm="EC", overwrite=True)
                 with open(priv, "rb") as f:
                     contenus.append(f.read())
             self.assertNotEqual(*contenus)

@@ -1,4 +1,5 @@
-"""Écriture des clés privées sur disque : nom sûr, droits restreints dès la création.
+"""Écriture des clés et certificats sur disque : nom sûr, rien d'écrasé sans le demander,
+clés privées aux droits restreints dès la création.
 
 Module interne, sans dépendance hors bibliothèque standard.
 """
@@ -7,10 +8,15 @@ import re
 import secrets
 import sys
 
+from .exceptions import CertificateSaveError
+
 # Lettres (toutes langues), chiffres, « _ », espace et . @ + -
 # Donc ni séparateur de chemin, ni « : » (lecteur ou flux Windows), ni caractère
 # de contrôle.
 _UID = re.compile(r"[\w .@+-]+")
+
+# Séparateurs de chemin, « : » (lecteur ou flux Windows) et caractères de contrôle.
+_NOT_A_FILE_NAME = re.compile(r"[/\\:\x00-\x1f\x7f]")
 
 # Windows : le mode 600 n'y protège rien. Liste d'accès fermée (« P » : rien n'est
 # hérité du dossier), limitée au propriétaire, au système et aux administrateurs.
@@ -28,38 +34,83 @@ def check_uid(uid) -> str:
     return text
 
 
+def default_certificate_name(pseudo) -> str:
+    """Nom de fichier tiré de `pseudo`, ou `ValueError` s'il désigne un autre dossier.
+
+    Moins strict que `check_uid` : le nom d'un certificat contient souvent « * » ou
+    une apostrophe.
+    """
+    if _NOT_A_FILE_NAME.search(str(pseudo)):
+        raise ValueError(
+            "Le champ 'pseudo' sert ici de nom de fichier : / \\ : et les caractères de "
+            "contrôle sont refusés. Choisir le nom du fichier avec `output_filename`."
+        )
+    return f"{pseudo}_certificate.pem"
+
+
+def certificate_path(folder: str, filename: str, overwrite: bool) -> str:
+    """Chemin du certificat. À appeler avant de signer : refuse un fichier existant."""
+    if not filename.endswith(".pem"):
+        filename += ".pem"
+    path = os.path.join(folder, filename)
+    if not overwrite:
+        refuse_existing(path, CertificateSaveError)
+    return path
+
+
+def save_certificate(path: str, pem: bytes, overwrite: bool) -> None:
+    try:
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        write_file(path, pem, overwrite=overwrite)
+    except Exception as e:
+        raise CertificateSaveError(f"Erreur lors de l'enregistrement du certificat ({path}) : {e}")
+
+
+def refuse_existing(path: str, error) -> None:
+    if os.path.lexists(path):
+        raise error(f"{path} existe déjà. Rien n'a été écrit. Pour le remplacer : overwrite=True.")
+
+
 def make_private_directory(path: str) -> None:
     """Crée `path` en 0700 s'il manque. Un dossier existant n'est pas modifié."""
     if not os.path.exists(path):
         os.makedirs(path, mode=0o700, exist_ok=True)
 
 
-def write_private_file(path: str, data: bytes) -> None:
-    """Écrit `data` dans `path`, sans que personne d'autre puisse le lire, même un instant.
+def write_file(path: str, data: bytes, *, private: bool = False, overwrite: bool = False) -> None:
+    """Écrit `data` dans `path`. Un lien symbolique n'est jamais suivi.
 
-    Le contenu va dans un fichier neuf du même dossier, déjà protégé, qui prend
-    ensuite la place de `path`. Un ancien fichier trop ouvert est donc remplacé,
-    pas réutilisé, et un lien symbolique n'est pas suivi.
+    `private` : personne d'autre ne peut lire le fichier, même un instant.
+    Sans `overwrite`, un fichier existant lève `FileExistsError`. Avec, le contenu va
+    dans un fichier neuf du même dossier, déjà protégé, qui prend ensuite la place de
+    `path` : un ancien fichier trop ouvert est remplacé, pas réutilisé.
     """
-    temporary = f"{path}.{secrets.token_hex(8)}.tmp"
-    fd = _create_private(temporary)
+    target = f"{path}.{secrets.token_hex(8)}.tmp" if overwrite else path
+    fd = _create_private(target) if private else _create(target, 0o666)
     try:
         with os.fdopen(fd, "wb") as f:
             f.write(data)
-        os.replace(temporary, path)
+        if overwrite:
+            os.replace(target, path)
     except BaseException:
         try:
-            os.unlink(temporary)
+            os.unlink(target)
         except OSError:
             pass
         raise
+
+
+def _create(path: str, mode: int) -> int:
+    """Crée un fichier neuf (échoue s'il existe). Retourne son descripteur."""
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+    return os.open(path, flags, mode)
 
 
 def _create_private(path: str) -> int:
     """Crée un fichier neuf aux droits restreints. Retourne son descripteur."""
     if sys.platform == "win32":
         return _create_private_windows(path)
-    return os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    return _create(path, 0o600)
 
 
 def _create_private_windows(path: str) -> int:

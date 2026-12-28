@@ -13,6 +13,11 @@ from cheetahpki import _keyfiles
 WINDOWS = sys.platform == "win32"
 
 
+def ecrire_cle(chemin, contenu):
+    """Remplace `chemin` par une clé privée."""
+    _keyfiles.write_file(chemin, contenu, private=True, overwrite=True)
+
+
 def sddl(chemin):
     """Liste d'accès Windows en SDDL, indépendante de la langue du système."""
     sortie = chemin + ".acl"
@@ -54,15 +59,31 @@ class Uid(unittest.TestCase):
 class Ecriture(Dossier):
     def test_contenu_et_remplacement(self):
         for contenu in (b"un\r\n\n", b"deux"):
-            _keyfiles.write_private_file(self.chemin, contenu)
+            ecrire_cle(self.chemin, contenu)
             self.assertEqual(self.lire(), contenu)
         self.assertEqual(os.listdir(self.dossier), ["cle.pem"])
 
+    def test_rien_n_est_ecrase_sans_le_demander(self):
+        for prive in (True, False):
+            with self.subTest(prive=prive):
+                chemin = os.path.join(self.dossier, f"{prive}.pem")
+                _keyfiles.write_file(chemin, b"un\r\n\n", private=prive)
+                with self.assertRaises(FileExistsError):
+                    _keyfiles.write_file(chemin, b"deux", private=prive)
+                with open(chemin, "rb") as f:
+                    self.assertEqual(f.read(), b"un\r\n\n")
+
+    def test_ecriture_interrompue_ne_laisse_pas_de_fichier_partiel(self):
+        for options in ({}, {"private": True}, {"overwrite": True}):
+            with self.subTest(**options), self.assertRaises(TypeError):
+                _keyfiles.write_file(self.chemin, "pas des octets", **options)
+            self.assertEqual(os.listdir(self.dossier), [])
+
     def test_echec_ne_laisse_aucune_copie_et_garde_l_ancienne_cle(self):
-        _keyfiles.write_private_file(self.chemin, b"ancienne")
+        ecrire_cle(self.chemin, b"ancienne")
         with mock.patch.object(_keyfiles.os, "replace", side_effect=OSError("plein")):
             with self.assertRaises(OSError):
-                _keyfiles.write_private_file(self.chemin, b"nouvelle")
+                ecrire_cle(self.chemin, b"nouvelle")
         self.assertEqual(os.listdir(self.dossier), ["cle.pem"])
         self.assertEqual(self.lire(), b"ancienne")
 
@@ -72,7 +93,7 @@ class Ecriture(Dossier):
             with open(piege, "wb"):
                 pass
             with self.assertRaises(FileExistsError):
-                _keyfiles.write_private_file(self.chemin, b"secret")
+                ecrire_cle(self.chemin, b"secret")
             self.assertEqual(os.path.getsize(piege), 0)
 
 
@@ -95,10 +116,11 @@ class DroitsPosix(Dossier):
             vus.append((stat.S_IMODE(etat.st_mode), etat.st_size))
             return fd
 
-        with mock.patch.object(_keyfiles.os, "open", espion):
-            _keyfiles.write_private_file(self.chemin, b"secret")
-        self.assertEqual(vus, [(0o600, 0)])
-        self.assertEqual(self.mode(self.chemin), 0o600)
+        for remplacer in (False, True):
+            with mock.patch.object(_keyfiles.os, "open", espion):
+                _keyfiles.write_file(self.chemin, b"secret", private=True, overwrite=remplacer)
+            self.assertEqual(self.mode(self.chemin), 0o600)
+        self.assertEqual(vus, [(0o600, 0)] * 2)
 
     def test_ancien_fichier_ouvert_a_tous(self):
         """Celui qui avait déjà ouvert l'ancien fichier ne voit pas la nouvelle clé."""
@@ -106,18 +128,28 @@ class DroitsPosix(Dossier):
             f.write(b"ancienne")
         self.assertEqual(self.mode(self.chemin), 0o666)
         with open(self.chemin, "rb") as curieux:
-            _keyfiles.write_private_file(self.chemin, b"nouvelle")
+            ecrire_cle(self.chemin, b"nouvelle")
             self.assertEqual(curieux.read(), b"ancienne")
         self.assertEqual(self.mode(self.chemin), 0o600)
 
     def test_lien_symbolique_non_suivi(self):
-        cible = os.path.join(self.dossier, "ailleurs")
-        with open(cible, "wb"):
-            pass
-        os.symlink(cible, self.chemin)
-        _keyfiles.write_private_file(self.chemin, b"secret")
-        self.assertEqual(os.path.getsize(cible), 0)
-        self.assertFalse(os.path.islink(self.chemin))
+        """Ni pour la clé privée, ni pour la clé publique ou un certificat."""
+        for prive in (True, False):
+            for cible_existe in (True, False):
+                with self.subTest(prive=prive, cible_existe=cible_existe):
+                    cible = os.path.join(self.dossier, f"ailleurs-{prive}-{cible_existe}")
+                    if cible_existe:
+                        with open(cible, "wb"):
+                            pass
+                    os.symlink(cible, self.chemin)
+                    with self.assertRaises(FileExistsError):
+                        _keyfiles.write_file(self.chemin, b"cle", private=prive)
+                    _keyfiles.write_file(self.chemin, b"cle", private=prive, overwrite=True)
+                    self.assertFalse(os.path.islink(self.chemin))
+                    self.assertEqual(os.path.exists(cible), cible_existe)
+                    if cible_existe:
+                        self.assertEqual(os.path.getsize(cible), 0)
+                    os.unlink(self.chemin)
 
     def test_dossier_700_seulement_s_il_est_cree(self):
         neuf = os.path.join(self.dossier, "a", "cles")
@@ -145,7 +177,7 @@ class DroitsWindows(Dossier):
         with open(self.chemin, "wb") as f:
             f.write(b"ancienne")
         self.assertNotIn("D:P", sddl(self.chemin))
-        _keyfiles.write_private_file(self.chemin, b"nouvelle")
+        ecrire_cle(self.chemin, b"nouvelle")
         self.verifier_liste_fermee(self.chemin)
         self.assertEqual(self.lire(), b"nouvelle")
 

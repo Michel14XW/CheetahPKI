@@ -10,8 +10,8 @@ import uuid
 from .exceptions import (
     PrivateKeyFileNotFoundError,
     PrivateKeyLoadError,
-    CertificateSaveError,
 )
+from ._keyfiles import certificate_path, save_certificate
 from ._load import load_private_key, read_file
 from ._name import is_valid_email, build_subject_name
 
@@ -140,13 +140,19 @@ def createSelfSignedRootCert(
     output_folder: str = None,
     output_filename: str = None,
     signature_hash: str = None,
+    overwrite: bool = False,
 ):
     """
     Crée un certificat auto-signé pour une CA root sans champ département.
-    Écrit le certificat sur le filesystem et retourne son chemin.
+    Écrit le certificat sur le filesystem et retourne son chemin. Un fichier existant
+    n'est remplacé qu'avec `overwrite=True` ; sinon `CertificateSaveError`.
 
     Pour une variante sans filesystem, voir `createSelfSignedRootCertFromBytes`.
     """
+    cert_filename = certificate_path(
+        output_folder or "certificate",
+        output_filename or f"root_ca_certificate_{uuid.uuid4()}", overwrite)
+
     private_key_path = os.path.abspath(private_key_path)
     private_key_pem = read_file(private_key_path, "Clé privée", PrivateKeyFileNotFoundError)
 
@@ -163,19 +169,5 @@ def createSelfSignedRootCert(
         signature_hash=signature_hash,
     )
 
-    output_folder = output_folder or "certificate"
-    os.makedirs(output_folder, exist_ok=True)
-
-    if not output_filename:
-        output_filename = f"root_ca_certificate_{uuid.uuid4()}"
-    if not output_filename.endswith(".pem"):
-        output_filename += ".pem"
-
-    cert_filename = os.path.join(output_folder, output_filename)
-    try:
-        with open(cert_filename, "wb") as cert_file:
-            cert_file.write(cert_pem)
-    except OSError as e:
-        raise CertificateSaveError(f"Échec de l'enregistrement du certificat : {e}")
-
+    save_certificate(cert_filename, cert_pem, overwrite)
     return cert_filename
