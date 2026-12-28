@@ -717,8 +717,9 @@ Le `PQCKeyPairResult` a les champs de `KeyPairResult`, plus `backend` et
 | Clé privée Falcon, sans mot de passe | PKCS#8, sans norme | non |
 | Clé privée avec mot de passe | `PQC ENCRYPTED PRIVATE KEY`, propre à CheetahPKI (PBKDF2-SHA256, 600 000 tours, AES-256-GCM) | non |
 
-Le format avec mot de passe détecte toute modification du fichier. Pour donner une clé
-ML-DSA protégée à un autre logiciel, l'écrire au format standard :
+Dans le format avec mot de passe, la clé et le nom de son algorithme sont protégés : les
+modifier rend la clé illisible. Pour donner une clé ML-DSA protégée à un autre logiciel,
+l'écrire au format standard :
 
 ```python
 from cryptography.hazmat.primitives import serialization
@@ -740,9 +741,9 @@ openssl pkcs8 -topk8 -v2 aes-256-cbc -iter 600000 \
 
 ### CA en ML-DSA avec les fonctions ordinaires
 
-`createSelfSignedRootCert`, `createSignedInterCert`, `createSignedCert`, `generateCRL`,
-leurs variantes en mémoire et `generateCsr` acceptent une clé ML-DSA, avec ou sans mot de
-passe. `signature_hash` est alors sans effet.
+`createSelfSignedRootCert`, `createSignedInterCert`, `createSignedCert`, leurs variantes en
+mémoire, `generateCRL` et `revokeCert` acceptent une clé ML-DSA, avec ou sans mot de passe.
+`signature_hash` est alors sans effet.
 
 ```python
 from cheetahpki import createSelfSignedRootCertFromBytes, createSignedCertFromBytes
@@ -757,6 +758,16 @@ final = createSignedCertFromBytes(
     city="Lomé", region="Maritime", country_code="TG", email="alice@acme.tg", valid_days=365,
     ca_private_key_pem=protegee.private_key_pem, ca_cert_pem=racine,
     ca_key_password="motdepasse")
+```
+
+`generateCsr` prend un objet clé, pas un PEM :
+
+```python
+from cheetahpki import generateCsr
+
+demande = generateCsr(
+    mldsa.MLDSA65PrivateKey.from_seed_bytes(graine), country="TG", state="Maritime",
+    city="Lomé", org="ACME", common_name="www.acme.tg", alt_names=["www.acme.tg"])
 ```
 
 `checkOCSPStatus` refuse encore une réponse OCSP signée en ML-DSA.
@@ -849,8 +860,9 @@ Dictionnaire `{nom canonique -> métadonnées}` : `oid`, `family`, `type`
 
 4. **Garder liboqs seulement** pour Falcon, SLH-DSA ou d'anciennes clés ML-DSA, en 0.17.0
    ou plus. La bibliothèque C n'est plus téléchargée toute seule.
-5. Ouvrir une ancienne clé avec mot de passe et l'enregistrer à nouveau : le nom de
-   l'algorithme n'était pas protégé dans l'ancien format.
+5. **Anciennes clés avec mot de passe** : elles restent lisibles, mais le nom de
+   l'algorithme n'y est pas protégé, et aucune fonction ne les convertit. Si quelqu'un a pu
+   modifier le fichier, créer une nouvelle clé.
 
 ---
 

@@ -54,8 +54,9 @@ Ferme les quatre défauts post-quantiques annoncés dans la 0.0.25. Guide : « P
 
 ### Ajouts
 - **Une CA ML-DSA signe aussi avec les fonctions ordinaires** : `createSelfSignedRootCert`,
-  `createSignedInterCert`, `createSignedCert`, leurs variantes en mémoire, `generateCsr`
-  et `generateCRL`, avec ou sans mot de passe. `getCertificateInfo` donne le nom de
+  `createSignedInterCert`, `createSignedCert`, leurs variantes en mémoire, `generateCRL`
+  et `revokeCert`, avec ou sans mot de passe. `generateCsr` accepte aussi un objet clé
+  ML-DSA. `getCertificateInfo` donne le nom de
   l'algorithme. Une réponse OCSP signée en ML-DSA reste refusée.
 - Lecture des clés privées écrites en clair par OpenSSL : ML-DSA par toutes les fonctions,
   SLH-DSA par les fonctions post-quantiques. Avec mot de passe : ML-DSA seulement, si le
