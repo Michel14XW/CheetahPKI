@@ -568,7 +568,8 @@ with open("tmp/alice.csr", "wb") as f:
 
 # Analyser un fichier CSR existant
 info = parseCsr("tmp/alice.csr")
-# Retourne un dict : {common_name, country, state, city, org, alt_names, ip_addresses, ...}
+# Retourne un dict : {pseudo, company, city, region, country_code, email, alt_names, ip_addresses}
+# `pseudo` est le nom commun. Un champ absent de la demande vaut None.
 ```
 
 ---
