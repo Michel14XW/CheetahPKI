@@ -8,24 +8,21 @@ l'ordinateur quantique normalisés (ou en cours de normalisation) par le NIST :
   * Falcon  (FN-DSA, FIPS 206 en préparation) — Falcon-512 / Falcon-1024
   * SLH-DSA (FIPS 205, ex-SPHINCS+)           — variantes SHA2 et SHAKE
 
-Stratégie d'intégration en couches (identique au module `apps/core/pqc.py`
-de vXtend-PKI, dont ce module est la promotion dans la bibliothèque) :
+Qui fait le calcul :
 
-  Niveau 1 — liboqs (recommandé en production) :
-      Binding Python `liboqs-python` (https://openquantumsafe.org/). Couvre la
-      totalité des algorithmes ci-dessus. Installation : `pip install liboqs-python`
-      (nécessite la bibliothèque C liboqs compilée).
+  * ML-DSA : `cryptography`, déjà exigée. Rien d'autre à installer.
+  * Falcon et SLH-DSA : liboqs (https://openquantumsafe.org/), par `liboqs-python`,
+    qui demande la bibliothèque C liboqs. Chargée au premier usage ; rien n'est jamais
+    téléchargé ni compilé par ce module.
 
-  Niveau 2 — Implémentation Python native (RECHERCHE / DÉMO uniquement) :
-      ML-DSA-65 (Dilithium3) en Python pur. Cette implémentation est
-      ÉDUCATIVE : elle n'est pas constante en temps, n'a pas été auditée et
-      n'est pas interopérable avec d'autres bibliothèques. NE JAMAIS l'utiliser
-      en production — installer liboqs-python.
+Ce module n'écrit que l'enveloppe (DER, PEM) : aucun algorithme cryptographique n'y est
+programmé. Le repli en Python des versions 0.0.18 à 0.0.25 est retiré.
 
 Surface publique :
     PQC_ALGORITHMS          dict {nom canonique -> métadonnées}
-    PQC_AVAILABLE           bool — au moins un backend opérationnel
-    PQC_BACKEND             "liboqs" | "python_native"
+    PQC_AVAILABLE           bool — au moins un algorithme utilisable
+    PQC_BACKEND             "liboqs" (tous les algorithmes) | "cryptography" (ML-DSA
+                            seulement) | "none"
     list_pqc_algorithms()   liste filtrée des algos réellement disponibles
     resolve_pqc_algorithm() normalise un alias (ex. "Dilithium3" -> "ML-DSA-65")
     is_pqc_algorithm()      True si le nom désigne un algo PQC connu
@@ -53,19 +50,28 @@ Exemple :
 
 from __future__ import annotations
 
+import ctypes.util
 import datetime
+import functools
 import hashlib
+import importlib.util
 import logging
 import os
+import pathlib
 import re
-import struct
+import sys
 from dataclasses import dataclass, field
 from typing import Optional, Tuple
 
+from cryptography.exceptions import UnsupportedAlgorithm
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import mldsa
+
 from ._keyfiles import check_password
-from ._load import (hide_received_text, load_certificate, load_private_key, load_public_key,
-                    parse_ip, reason)
+from ._load import (CA_KEY_MISMATCH, ca_key_identifier, check_ca_key, hide_received_text,
+                    load_certificate, load_private_key, load_public_key, parse_ip, reason)
 from .exceptions import (
+    CertificateSigningError,
     KeyPairGenerationError,
     PrivateKeyLoadError,
     PublicKeyLoadError,
@@ -85,7 +91,8 @@ logger = logging.getLogger(__name__)
 #   family       : "ML-DSA" | "Falcon" | "SLH-DSA"
 #   nist_level   : niveau de sécurité NIST (1, 2, 3 ou 5)
 #   fips         : norme NIST applicable
-#   oqs_names    : noms candidats du mécanisme liboqs (du plus récent au plus ancien)
+#   oqs_names    : noms du mécanisme dans liboqs. Pas les anciens noms Dilithium et
+#                  SPHINCS+ : ces brouillons ne sont pas compatibles avec la norme.
 #   experimental : True si l'OID n'est pas encore définitif (Falcon/FN-DSA)
 #   summary      : description courte (UI)
 #
@@ -98,7 +105,7 @@ PQC_ALGORITHMS: dict = {
         "oid": "2.16.840.1.101.3.4.3.17",
         "type": "lattice", "family": "ML-DSA", "nist_level": 2,
         "fips": "FIPS 204", "experimental": False,
-        "oqs_names": ("ML-DSA-44", "Dilithium2"),
+        "oqs_names": ("ML-DSA-44",),
         "aliases": ("Dilithium2",),
         "summary": "ML-DSA-44 (Dilithium2) — réseaux, niveau NIST 2",
     },
@@ -106,7 +113,7 @@ PQC_ALGORITHMS: dict = {
         "oid": "2.16.840.1.101.3.4.3.18",
         "type": "lattice", "family": "ML-DSA", "nist_level": 3,
         "fips": "FIPS 204", "experimental": False,
-        "oqs_names": ("ML-DSA-65", "Dilithium3"),
+        "oqs_names": ("ML-DSA-65",),
         "aliases": ("Dilithium3",),
         "summary": "ML-DSA-65 (Dilithium3) — réseaux, niveau NIST 3 (équilibré)",
     },
@@ -114,7 +121,7 @@ PQC_ALGORITHMS: dict = {
         "oid": "2.16.840.1.101.3.4.3.19",
         "type": "lattice", "family": "ML-DSA", "nist_level": 5,
         "fips": "FIPS 204", "experimental": False,
-        "oqs_names": ("ML-DSA-87", "Dilithium5"),
+        "oqs_names": ("ML-DSA-87",),
         "aliases": ("Dilithium5",),
         "summary": "ML-DSA-87 (Dilithium5) — réseaux, niveau NIST 5 (haute sécurité)",
     },
@@ -140,7 +147,7 @@ PQC_ALGORITHMS: dict = {
         "oid": "2.16.840.1.101.3.4.3.21",
         "type": "hash", "family": "SLH-DSA", "nist_level": 1,
         "fips": "FIPS 205", "experimental": False,
-        "oqs_names": ("SLH-DSA-SHA2-128f", "SLH_DSA_PURE_SHA2_128F", "SPHINCS+-SHA2-128f-simple"),
+        "oqs_names": ("SLH-DSA-SHA2-128f", "SLH_DSA_PURE_SHA2_128F"),
         "aliases": ("SPHINCS+-SHA2-128f",),
         "summary": "SLH-DSA-SHA2-128f — haché, rapide, niveau NIST 1",
     },
@@ -148,7 +155,7 @@ PQC_ALGORITHMS: dict = {
         "oid": "2.16.840.1.101.3.4.3.20",
         "type": "hash", "family": "SLH-DSA", "nist_level": 1,
         "fips": "FIPS 205", "experimental": False,
-        "oqs_names": ("SLH-DSA-SHA2-128s", "SLH_DSA_PURE_SHA2_128S", "SPHINCS+-SHA2-128s-simple"),
+        "oqs_names": ("SLH-DSA-SHA2-128s", "SLH_DSA_PURE_SHA2_128S"),
         "aliases": ("SPHINCS+-SHA2-128s",),
         "summary": "SLH-DSA-SHA2-128s — haché, signature compacte, niveau NIST 1",
     },
@@ -156,7 +163,7 @@ PQC_ALGORITHMS: dict = {
         "oid": "2.16.840.1.101.3.4.3.23",
         "type": "hash", "family": "SLH-DSA", "nist_level": 3,
         "fips": "FIPS 205", "experimental": False,
-        "oqs_names": ("SLH-DSA-SHA2-192f", "SLH_DSA_PURE_SHA2_192F", "SPHINCS+-SHA2-192f-simple"),
+        "oqs_names": ("SLH-DSA-SHA2-192f", "SLH_DSA_PURE_SHA2_192F"),
         "aliases": ("SPHINCS+-SHA2-192f",),
         "summary": "SLH-DSA-SHA2-192f — haché, niveau NIST 3",
     },
@@ -164,7 +171,7 @@ PQC_ALGORITHMS: dict = {
         "oid": "2.16.840.1.101.3.4.3.25",
         "type": "hash", "family": "SLH-DSA", "nist_level": 5,
         "fips": "FIPS 205", "experimental": False,
-        "oqs_names": ("SLH-DSA-SHA2-256f", "SLH_DSA_PURE_SHA2_256F", "SPHINCS+-SHA2-256f-simple"),
+        "oqs_names": ("SLH-DSA-SHA2-256f", "SLH_DSA_PURE_SHA2_256F"),
         "aliases": ("SPHINCS+-SHA2-256f",),
         "summary": "SLH-DSA-SHA2-256f — haché, niveau NIST 5",
     },
@@ -172,7 +179,7 @@ PQC_ALGORITHMS: dict = {
         "oid": "2.16.840.1.101.3.4.3.27",
         "type": "hash", "family": "SLH-DSA", "nist_level": 1,
         "fips": "FIPS 205", "experimental": False,
-        "oqs_names": ("SLH-DSA-SHAKE-128f", "SLH_DSA_PURE_SHAKE_128F", "SPHINCS+-SHAKE-128f-simple"),
+        "oqs_names": ("SLH-DSA-SHAKE-128f", "SLH_DSA_PURE_SHAKE_128F"),
         "aliases": ("SPHINCS+-SHAKE-128f",),
         "summary": "SLH-DSA-SHAKE-128f — haché (SHAKE), niveau NIST 1",
     },
@@ -180,11 +187,39 @@ PQC_ALGORITHMS: dict = {
         "oid": "2.16.840.1.101.3.4.3.31",
         "type": "hash", "family": "SLH-DSA", "nist_level": 5,
         "fips": "FIPS 205", "experimental": False,
-        "oqs_names": ("SLH-DSA-SHAKE-256f", "SLH_DSA_PURE_SHAKE_256F", "SPHINCS+-SHAKE-256f-simple"),
+        "oqs_names": ("SLH-DSA-SHAKE-256f", "SLH_DSA_PURE_SHAKE_256F"),
         "aliases": ("SPHINCS+-SHAKE-256f",),
         "summary": "SLH-DSA-SHAKE-256f — haché (SHAKE), niveau NIST 5",
     },
 }
+
+# Longueur en octets de la clé publique brute (FIPS 204 table 2, FIPS 205 table 2,
+# spécification Falcon table 3.3).
+_PUBLIC_KEY_SIZES = {
+    "ML-DSA-44": 1312, "ML-DSA-65": 1952, "ML-DSA-87": 2592,
+    "Falcon-512": 897, "Falcon-1024": 1793,
+}
+_SLH_DSA_PUBLIC_KEY_SIZES = {1: 32, 3: 48, 5: 64}  # par niveau NIST
+for _canon, _meta in PQC_ALGORITHMS.items():
+    _meta["public_key_size"] = (
+        _PUBLIC_KEY_SIZES.get(_canon) or _SLH_DSA_PUBLIC_KEY_SIZES[_meta["nist_level"]])
+
+# Avec `cryptography`, la clé secrète ML-DSA est une graine de 32 octets.
+_MLDSA = {
+    "ML-DSA-44": (mldsa.MLDSA44PrivateKey, mldsa.MLDSA44PublicKey),
+    "ML-DSA-65": (mldsa.MLDSA65PrivateKey, mldsa.MLDSA65PublicKey),
+    "ML-DSA-87": (mldsa.MLDSA87PrivateKey, mldsa.MLDSA87PublicKey),
+}
+_MLDSA_SEED_SIZE = 32
+# Forme développée (FIPS 204 table 2), écrite par liboqs jusqu'en 0.0.25. La graine ne
+# s'en déduit pas et `cryptography` ne la lit pas : signer avec elle demande liboqs.
+_MLDSA_EXPANDED_SIZES = {"ML-DSA-44": 2560, "ML-DSA-65": 4032, "ML-DSA-87": 4896}
+# Clés du repli Python (0.0.18 à 0.0.25), seulement pour les reconnaître et les refuser.
+_FALLBACK_ALGORITHM = "ML-DSA-65"
+_FALLBACK_PUBLIC_SIZE, _FALLBACK_SECRET_SIZE = 6184, 17528
+_FALLBACK_REFUSED = (
+    "produite par le repli Python, retiré en 0.1.0 : elle n'est pas sûre et aucun autre "
+    "logiciel ne sait la lire. Créer une nouvelle clé.")
 
 # Index alias (insensible à la casse) -> nom canonique
 _ALIAS_INDEX: dict = {}
@@ -217,38 +252,82 @@ def is_pqc_algorithm(name: str) -> bool:
 
 
 # ═════════════════════════════════════════════════════════════════════════════
-# Détection du backend liboqs
+# Qui calcule : cryptography (ML-DSA) ou liboqs (Falcon, SLH-DSA)
 # ═════════════════════════════════════════════════════════════════════════════
 
-_liboqs = None
-PQC_AVAILABLE = False
-PQC_BACKEND = "none"
+@functools.lru_cache(maxsize=1)
+def _mldsa_supported() -> bool:
+    """Faux si `cryptography` est liée à un OpenSSL antérieur à la 3.5."""
+    try:
+        mldsa.MLDSA44PrivateKey.from_seed_bytes(bytes(_MLDSA_SEED_SIZE))
+        return True
+    except UnsupportedAlgorithm:
+        return False
 
-try:
-    import oqs  # type: ignore  # liboqs-python
 
-    _liboqs = oqs
-    PQC_AVAILABLE = True
-    PQC_BACKEND = "liboqs"
-    logger.info("[PQC] liboqs-python détecté — backend OQS activé.")
-except Exception:  # ImportError, ou erreur de chargement de la lib C
-    PQC_BACKEND = "python_native"
-    PQC_AVAILABLE = True  # le fallback natif couvre au moins ML-DSA-65
+@functools.lru_cache(maxsize=1)
+def _oqs():
+    """Module `oqs` de liboqs-python, ou None. Cherché au premier usage, pas à l'import.
+
+    Sans la bibliothèque C, `import oqs` la télécharge et la compile, puis arrête le
+    programme (`SystemExit`) en cas d'échec : sa présence est donc vérifiée avant.
+    """
+    try:
+        if importlib.util.find_spec("oqs") is None:
+            reason = "liboqs-python n'est pas installé"
+        elif not _liboqs_library_found():
+            reason = ("bibliothèque C liboqs introuvable (variable OQS_INSTALL_PATH, dossier "
+                      "~/_oqs ou système)")
+        else:
+            import oqs  # type: ignore
+
+            logger.info("[PQC] liboqs-python détecté — backend OQS activé.")
+            return oqs
+    except (Exception, SystemExit) as e:
+        reason = f"échec du chargement ({type(e).__name__} : {e})"
     logger.info(
-        "[PQC] liboqs-python indisponible — fallback Python natif "
-        "(ML-DSA-65, RECHERCHE UNIQUEMENT). Installer : pip install liboqs-python"
-    )
+        "[PQC] liboqs indisponible : %s. Falcon et SLH-DSA désactivés ; ML-DSA ne s'en "
+        "sert pas.", reason)
+    return None
 
-# Algorithmes couverts par l'implémentation native (recherche)
-_NATIVE_SUPPORTED = {"ML-DSA-65"}
+
+def _liboqs_library_found() -> bool:
+    """Essaie de charger la bibliothèque C aux endroits où liboqs-python la cherche."""
+    # Comme liboqs-python : une variable vide désigne le dossier courant, pas ~/_oqs.
+    root = os.environ.get("OQS_INSTALL_PATH", pathlib.Path.home() / "_oqs")
+    root = pathlib.Path(root).absolute()
+    if sys.platform == "win32":
+        files = (root / "bin" / "oqs.dll", root / "bin" / "liboqs.dll")
+    else:
+        file = "liboqs.dylib" if sys.platform == "darwin" else "liboqs.so"
+        files = (root / "lib" / file, root / "lib64" / file)
+    system = (ctypes.util.find_library("liboqs"), ctypes.util.find_library("oqs"))
+    for path in filter(None, (*system, *files)):
+        try:
+            ctypes.CDLL(str(path))
+            return True
+        except OSError:
+            continue
+    return False
+
+
+def __getattr__(name: str):
+    """`PQC_AVAILABLE` et `PQC_BACKEND`, calculés à la première lecture (PEP 562)."""
+    if name == "PQC_AVAILABLE":
+        return _mldsa_supported() or _oqs() is not None
+    if name == "PQC_BACKEND":
+        if _oqs() is not None:
+            return "liboqs"
+        return "cryptography" if _mldsa_supported() else "none"
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def _oqs_mechanism_for(canonical: str) -> Optional[str]:
     """Retourne le nom de mécanisme liboqs activé pour `canonical`, ou None."""
-    if _liboqs is None:
+    if _oqs() is None:
         return None
     try:
-        enabled = set(_liboqs.get_enabled_sig_mechanisms())
+        enabled = set(_oqs().get_enabled_sig_mechanisms())
     except Exception:
         enabled = set()
     for candidate in PQC_ALGORITHMS[canonical]["oqs_names"]:
@@ -257,19 +336,23 @@ def _oqs_mechanism_for(canonical: str) -> Optional[str]:
     return None
 
 
+def _backend_for(canonical: str) -> Optional[str]:
+    """Qui crée les clés et signe pour cet algorithme, ou None s'il est indisponible."""
+    if canonical in _MLDSA:
+        return "cryptography" if _mldsa_supported() else None
+    return "liboqs" if _oqs_mechanism_for(canonical) is not None else None
+
+
 def list_pqc_algorithms() -> dict:
     """Liste les algorithmes PQC réellement disponibles sur ce système.
 
-    :returns: dict {backend, signature: [...], all: [...]} où `signature`
-        contient les noms canoniques utilisables avec le backend courant et
-        `all` la totalité du catalogue (métadonnées).
+    :returns: dict {backend, signature: [...], all: [...]} où `backend` vaut
+        `PQC_BACKEND`, `signature` contient les noms canoniques utilisables et `all`
+        la totalité du catalogue.
     """
-    if _liboqs is not None:
-        usable = [c for c in PQC_ALGORITHMS if _oqs_mechanism_for(c) is not None]
-        return {"backend": "liboqs", "signature": usable, "all": list(PQC_ALGORITHMS)}
     return {
-        "backend": "python_native",
-        "signature": sorted(_NATIVE_SUPPORTED),
+        "backend": __getattr__("PQC_BACKEND"),
+        "signature": [c for c in PQC_ALGORITHMS if _backend_for(c) is not None],
         "all": list(PQC_ALGORITHMS),
     }
 
@@ -285,59 +368,74 @@ class PQCError(Exception):
 class PQCSigner:
     """Interface unifiée pour les schémas de signature post-quantique.
 
-    Sélectionne automatiquement le meilleur backend :
-        1. liboqs (production) — tous les algorithmes du catalogue ;
-        2. Python natif (recherche) — ML-DSA-65 uniquement.
+    `backend` vaut "cryptography" pour ML-DSA, "liboqs" pour Falcon et SLH-DSA.
 
     :param algorithm: nom canonique ou alias (ex. "ML-DSA-65", "Dilithium3").
+    :raises UnsupportedAlgorithmError: algorithme inconnu, ou indisponible ici.
     """
 
     def __init__(self, algorithm: str = "ML-DSA-65"):
         self.algorithm = resolve_pqc_algorithm(algorithm)
         self.meta = PQC_ALGORITHMS[self.algorithm]
-        self._mechanism = _oqs_mechanism_for(self.algorithm)
-
-        if self._mechanism is not None:
-            self.backend = "liboqs"
-        elif self.algorithm in _NATIVE_SUPPORTED:
-            self.backend = "python_native"
-            self._native = _Dilithium3Native()
-            logger.warning(
-                "[PQC] Backend Python natif pour %s — RECHERCHE UNIQUEMENT, "
-                "non interopérable. Installer liboqs-python pour la production.",
-                self.algorithm,
-            )
-        else:
+        self.backend = _backend_for(self.algorithm)
+        if self.backend is None:
             raise UnsupportedAlgorithmError(
-                f"Algorithme PQC '{self.algorithm}' indisponible : liboqs-python "
-                f"est requis (le fallback natif ne couvre que {sorted(_NATIVE_SUPPORTED)})."
-            )
+                f"{self.algorithm} indisponible : " + (
+                    "`cryptography` est liée ici à un OpenSSL antérieur à la 3.5. Installer "
+                    "le paquet publié sur PyPI." if self.algorithm in _MLDSA else
+                    "il demande liboqs-python et la bibliothèque C liboqs (voir le README). "
+                    "ML-DSA n'en a pas besoin."))
 
     # ── Opérations cryptographiques ──────────────────────────────────────────
 
     def generate_keypair(self) -> Tuple[bytes, bytes]:
-        """Génère (public_key_bytes, secret_key_bytes) bruts."""
-        if self.backend == "liboqs":
-            with _liboqs.Signature(self._mechanism) as signer:
-                pub = signer.generate_keypair()
-                sec = signer.export_secret_key()
-                return pub, sec
-        return self._native.keygen()
+        """Génère (public_key_bytes, secret_key_bytes) bruts.
+
+        Pour ML-DSA, la clé secrète est la graine de 32 octets.
+        """
+        if self.backend == "cryptography":
+            key = _MLDSA[self.algorithm][0].generate()
+            return key.public_key().public_bytes_raw(), key.private_bytes_raw()
+        with _oqs().Signature(_oqs_mechanism_for(self.algorithm)) as signer:
+            pub = signer.generate_keypair()
+            sec = signer.export_secret_key()
+            return pub, sec
 
     def sign(self, message: bytes, secret_key: bytes) -> bytes:
         """Signe `message` avec la clé secrète brute."""
-        if self.backend == "liboqs":
-            with _liboqs.Signature(self._mechanism, secret_key) as signer:
-                return signer.sign(message)
-        return self._native.sign(message, secret_key)
+        if self.backend == "cryptography":
+            size = len(secret_key)
+            if size == _MLDSA_SEED_SIZE:
+                return _MLDSA[self.algorithm][0].from_seed_bytes(secret_key).sign(message)
+            if self.algorithm == _FALLBACK_ALGORITHM and size == _FALLBACK_SECRET_SIZE:
+                raise UnsupportedAlgorithmError(
+                    f"Clé privée {self.algorithm} {_FALLBACK_REFUSED}")
+            if size != _MLDSA_EXPANDED_SIZES[self.algorithm]:
+                raise PrivateKeyLoadError(
+                    f"Clé privée {self.algorithm} de {size} octets, au lieu de "
+                    f"{_MLDSA_SEED_SIZE}.")
+        mechanism = _oqs_mechanism_for(self.algorithm)
+        if mechanism is None:
+            raise UnsupportedAlgorithmError(
+                f"Cette clé {self.algorithm} a été créée par liboqs : signer avec elle "
+                "demande encore liboqs-python. Pour s'en passer, créer une nouvelle clé.")
+        with _oqs().Signature(mechanism, secret_key) as signer:
+            return signer.sign(message)
 
     def verify(self, message: bytes, signature: bytes, public_key: bytes) -> bool:
-        """Vérifie une signature ; retourne True/False (jamais d'exception)."""
+        """Vérifie une signature ; retourne True/False (jamais d'exception).
+
+        Une clé publique d'une longueur anormale donne False : liboqs-python jusqu'à
+        0.16.0.1 acceptait une signature falsifiée avec une clé trop courte.
+        """
         try:
-            if self.backend == "liboqs":
-                with _liboqs.Signature(self._mechanism) as verifier:
-                    return bool(verifier.verify(message, signature, public_key))
-            return self._native.verify(message, signature, public_key)
+            _check_public_key(self.algorithm, public_key)
+            if self.backend == "cryptography":
+                _MLDSA[self.algorithm][1].from_public_bytes(public_key).verify(
+                    signature, message)
+                return True
+            with _oqs().Signature(_oqs_mechanism_for(self.algorithm)) as verifier:
+                return bool(verifier.verify(message, signature, public_key))
         except Exception:
             return False
 
@@ -459,7 +557,7 @@ def _algid(oid: str, params: Optional[bytes] = None) -> bytes:
 # ── Minimal DER reader (pour relire un SubjectPublicKeyInfo) ──────────────────
 
 def _read_tlv(data: bytes, offset: int = 0):
-    """Lit un TLV. Retourne (tag, contenu_bytes, offset_après)."""
+    """Lit un TLV. Retourne (tag, contenu_bytes, offset_après). Tronqué : `ValueError`."""
     tag = data[offset]
     offset += 1
     first = data[offset]
@@ -471,7 +569,17 @@ def _read_tlv(data: bytes, offset: int = 0):
         length = int.from_bytes(data[offset:offset + nbytes], "big")
         offset += nbytes
     content = data[offset:offset + length]
+    if first == 0x80 or len(content) != length:
+        raise ValueError("DER tronqué ou de longueur indéfinie")
     return tag, content, offset + length
+
+
+def _read_only(data: bytes, *tags: int):
+    """Lit le seul TLV de `data` : (tag, contenu). Autre type ou surplus : `ValueError`."""
+    tag, content, after = _read_tlv(data)
+    if tag not in tags or after != len(data):
+        raise ValueError("DER inattendu")
+    return tag, content
 
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -481,8 +589,12 @@ def _read_tlv(data: bytes, offset: int = 0):
 _PQC_PUB_LABEL = "PUBLIC KEY"
 _PQC_PRIV_LABEL = "PRIVATE KEY"
 _PQC_ENC_PRIV_LABEL = "PQC ENCRYPTED PRIVATE KEY"
+_STANDARD_ENC_PRIV_LABEL = "ENCRYPTED PRIVATE KEY"
 # OID maison pour le conteneur chiffré (PBKDF2-SHA256 + AES-256-GCM)
 _PQC_ENC_CONTAINER_OID = "1.3.6.1.4.1.99999.1.1"
+# Format 2 (0.1.0) : tout ce qui précède `ciphertext` est protégé par AES-GCM. Le
+# format 1, sans numéro, laissait changer le nom de l'algorithme sans le mot de passe.
+_PQC_ENC_FORMAT = 2
 _PBKDF2_ITERS = 600_000
 # Bornes à la lecture : les clés écrites jusqu'en 0.0.24 ont 200 000 tours. Trop
 # peu trahit un fichier affaibli ; trop bloquerait le programme.
@@ -521,22 +633,37 @@ def _pem_to_der(pem: bytes, expected_labels) -> Tuple[str, bytes]:
     return match[1], base64.b64decode("".join(match[2].split()), validate=True)
 
 
+def _check_public_key(algorithm: str, raw_public_key: bytes) -> None:
+    """Refuse une clé publique qui n'a pas la longueur fixée par la norme."""
+    size, expected = len(raw_public_key), PQC_ALGORITHMS[algorithm]["public_key_size"]
+    if size == expected:
+        return
+    if algorithm == _FALLBACK_ALGORITHM and size == _FALLBACK_PUBLIC_SIZE:
+        raise UnsupportedAlgorithmError(f"Clé publique {algorithm} {_FALLBACK_REFUSED}")
+    raise PublicKeyLoadError(
+        f"Clé publique {algorithm} de {size} octets, au lieu de {expected}.")
+
+
 def _spki_der(algorithm: str, raw_public_key: bytes) -> bytes:
     """SubjectPublicKeyInfo DER pour une clé publique PQC brute."""
     oid = PQC_ALGORITHMS[algorithm]["oid"]
     return _der_seq(_algid(oid), _der_bitstring(raw_public_key))
 
 
-def _pkcs8_der(algorithm: str, raw_secret_key: bytes) -> bytes:
-    """PrivateKeyInfo (PKCS#8) DER pour une clé privée PQC brute.
+def _pkcs8_pem(algorithm: str, raw_secret_key: bytes) -> bytes:
+    """Clé privée en clair, `PRIVATE KEY` (PKCS#8).
 
-    Le matériel privé PQC est encapsulé dans un OCTET STRING (conformément aux
-    drafts LAMPS pour ML-DSA/SLH-DSA), lui-même contenu dans le champ
-    `privateKey` (OCTET STRING) de la structure PKCS#8.
+    ML-DSA : la graine seule (RFC 9881), écrite par `cryptography`. SLH-DSA : la clé brute
+    (RFC 9909). OpenSSL lit les deux. Falcon, sans norme : la clé dans un OCTET STRING.
     """
-    oid = PQC_ALGORITHMS[algorithm]["oid"]
-    inner = _der_octet(raw_secret_key)
-    return _der_seq(_der_int(0), _algid(oid), _der_octet(inner))
+    if algorithm in _MLDSA:
+        return _MLDSA[algorithm][0].from_seed_bytes(raw_secret_key).private_bytes(
+            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption())
+    meta = PQC_ALGORITHMS[algorithm]
+    inner = raw_secret_key if meta["family"] == "SLH-DSA" else _der_octet(raw_secret_key)
+    return _b64_pem(_PQC_PRIV_LABEL, _der_seq(
+        _der_int(0), _algid(meta["oid"]), _der_octet(inner)))
 
 
 def _encrypt_secret_pem(algorithm: str, raw_secret_key: bytes, password: str) -> bytes:
@@ -545,12 +672,15 @@ def _encrypt_secret_pem(algorithm: str, raw_secret_key: bytes, password: str) ->
     Conteneur DER :
         SEQUENCE {
             OID            <_PQC_ENC_CONTAINER_OID>,
+            format         INTEGER,           -- 2 ; absent dans le format 1
             algorithm      UTF8String,        -- nom canonique PQC
             iterations     INTEGER,
             salt           OCTET STRING (16),
             nonce          OCTET STRING (12),
             ciphertext     OCTET STRING       -- AES-GCM(secret) || tag
         }
+
+    Les champs avant `ciphertext`, tels qu'encodés, sont les données associées d'AES-GCM.
     """
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
@@ -560,16 +690,16 @@ def _encrypt_secret_pem(algorithm: str, raw_secret_key: bytes, password: str) ->
     nonce = os.urandom(12)
     kdf = PBKDF2HMAC(algorithm=_h.SHA256(), length=32, salt=salt, iterations=_PBKDF2_ITERS)
     key = kdf.derive(password.encode("utf-8"))
-    ciphertext = AESGCM(key).encrypt(nonce, raw_secret_key, None)
-    der = _der_seq(
+    header = b"".join((
         _der_oid(_PQC_ENC_CONTAINER_OID),
+        _der_int(_PQC_ENC_FORMAT),
         _der_utf8(algorithm),
         _der_int(_PBKDF2_ITERS),
         _der_octet(salt),
         _der_octet(nonce),
-        _der_octet(ciphertext),
-    )
-    return _b64_pem(_PQC_ENC_PRIV_LABEL, der)
+    ))
+    ciphertext = AESGCM(key).encrypt(nonce, raw_secret_key, header)
+    return _b64_pem(_PQC_ENC_PRIV_LABEL, _der_seq(header, _der_octet(ciphertext)))
 
 
 def load_pqc_public_key_pem(pem: bytes) -> Tuple[str, bytes]:
@@ -583,6 +713,9 @@ def load_pqc_public_key_pem(pem: bytes) -> Tuple[str, bytes]:
         raw_pub = bitstr[1:]                     # retirer l'octet "unused bits"
         oid = _decode_oid(oid_bytes)
         algorithm = _algorithm_for_oid(oid)
+        # Un surplus, un paramètre ou un nombre de bits en trop : l'encodage serait différent.
+        if _spki_der(algorithm, raw_pub) != der:
+            raise ValueError("encodage inattendu")
         return algorithm, raw_pub
     except Exception:
         # Motif fixe : ce peut être une clé privée mal étiquetée, l'« OID » lu en fait partie.
@@ -594,29 +727,55 @@ def load_pqc_public_key_pem(pem: bytes) -> Tuple[str, bytes]:
 def load_pqc_private_key_pem(pem: bytes, password: Optional[str] = None) -> Tuple[str, bytes]:
     """Charge une clé privée PQC -> (algorithme_canonique, clé_secrète_brute).
 
-    Accepte le PKCS#8 clair (`PRIVATE KEY`) ou le conteneur chiffré maison
-    (`PQC ENCRYPTED PRIVATE KEY`, requiert `password`).
+    Accepte le PKCS#8 clair (`PRIVATE KEY`), le conteneur chiffré de ce module
+    (`PQC ENCRYPTED PRIVATE KEY`) et, pour ML-DSA, le PKCS#8 chiffré standard
+    (`ENCRYPTED PRIVATE KEY`, graine seule).
+
+    Pour ML-DSA, la clé brute est la graine de 32 octets, ou la forme développée pour une
+    clé créée par liboqs (jusqu'en 0.0.25).
     """
     try:
-        label, der = _pem_to_der(pem, (_PQC_PRIV_LABEL, _PQC_ENC_PRIV_LABEL))
+        label, der = _pem_to_der(
+            pem, (_PQC_PRIV_LABEL, _PQC_ENC_PRIV_LABEL, _STANDARD_ENC_PRIV_LABEL))
         failure = None
     except Exception as e:
         failure = PrivateKeyLoadError(f"Clé privée PQC illisible : {e}.")
     if failure:
         raise failure
+    if label == _STANDARD_ENC_PRIV_LABEL:
+        loaded = _mldsa_secret(
+            load_private_key(pem, password, "Clé privée PQC", PrivateKeyLoadError))
+        if loaded is None:
+            raise PrivateKeyLoadError("Cette clé privée n'est pas post-quantique.")
+        return loaded
     try:
         if label == _PQC_ENC_PRIV_LABEL:
             if not password:
                 raise PrivateKeyLoadError("Mot de passe requis pour cette clé chiffrée.")
             return _decrypt_secret_der(der, password)
         # PKCS#8 clair
-        _, body, _ = _read_tlv(der)              # contenu du SEQUENCE racine
+        _, body = _read_only(der, 0x30)          # contenu du SEQUENCE racine
         _, _version, after = _read_tlv(body)     # version INTEGER
         _, algid, after = _read_tlv(body, after)  # AlgorithmIdentifier
-        _, oid_bytes, _ = _read_tlv(algid)
-        _, priv_octet, _ = _read_tlv(body, after)  # OCTET STRING privateKey
-        _, raw_sec, _ = _read_tlv(priv_octet)     # OCTET STRING interne
+        _, oid_bytes = _read_only(algid, 0x06)   # aucun paramètre
+        _, priv_octet, after = _read_tlv(body, after)  # OCTET STRING privateKey
+        while after < len(body):  # attributs [0] et clé publique [1], facultatifs
+            tag, _, after = _read_tlv(body, after)
+            if tag not in (0xA0, 0x81):
+                raise ValueError("DER inattendu")
         algorithm = _algorithm_for_oid(_decode_oid(oid_bytes))
+        meta = PQC_ALGORITHMS[algorithm]
+        # Clé SLH-DSA : deux fois la clé publique. Jusqu'en 0.0.25, dans un OCTET STRING.
+        if meta["family"] == "SLH-DSA" and len(priv_octet) == 2 * meta["public_key_size"]:
+            return algorithm, priv_octet
+        if algorithm not in _MLDSA:
+            return algorithm, _read_only(priv_octet, 0x04)[1]
+        tag, raw_sec = _read_only(priv_octet, 0x80, 0x04, 0x30)
+        if tag == 0x30:  # graine puis forme développée (OpenSSL)
+            _, seed, after = _read_tlv(raw_sec)
+            _, expanded = _read_only(raw_sec[after:], 0x04)
+            _check_seed_matches(algorithm, seed, expanded)
+            return algorithm, seed
         return algorithm, raw_sec
     except PrivateKeyLoadError:
         raise
@@ -629,6 +788,54 @@ def load_pqc_private_key_pem(pem: bytes, password: Optional[str] = None) -> Tupl
     raise failure
 
 
+def _check_seed_matches(algorithm: str, seed: bytes, expanded: bytes) -> None:
+    """Refuse une graine et une forme développée qui ne sont pas la même clé (RFC 9881).
+
+    La forme développée contient le début de la clé publique et son empreinte (FIPS 204,
+    `skEncode`) : les comparer à la clé publique que `cryptography` tire de la graine.
+    """
+    public = _MLDSA[algorithm][0].from_seed_bytes(seed).public_key().public_bytes_raw()
+    if (len(expanded) != _MLDSA_EXPANDED_SIZES[algorithm] or expanded[:32] != public[:32]
+            or expanded[64:128] != hashlib.shake_256(public).digest(64)):
+        raise PrivateKeyLoadError(
+            f"Clé privée {algorithm} refusée : sa graine et sa forme développée ne vont pas "
+            "ensemble.")
+
+
+def _mldsa_secret(key) -> Optional[Tuple[str, bytes]]:
+    """(algorithme, graine) d'une clé ML-DSA de `cryptography`, ou None."""
+    for algorithm, (private_class, _) in _MLDSA.items():
+        if isinstance(key, private_class):
+            return algorithm, key.private_bytes_raw()
+    return None
+
+
+def is_clear_mldsa_key(pem) -> bool:
+    """`pem` est une clé `PRIVATE KEY` en clair, d'algorithme ML-DSA, bien formée ou non."""
+    try:
+        body = _read_tlv(_pem_to_der(pem, _PQC_PRIV_LABEL)[1])[1]
+        algid = _read_tlv(body, _read_tlv(body)[2])[1]
+        return PQC_OIDS.get(_decode_oid(_read_tlv(algid)[1])) in _MLDSA
+    except Exception:
+        return False
+
+
+def load_mldsa_private_key(pem: bytes, password: Optional[str]):
+    """Clé ML-DSA de `cryptography`, pour les fonctions qui servent aux clés classiques."""
+    algorithm, raw_secret = load_pqc_private_key_pem(pem, password)
+    if algorithm == _FALLBACK_ALGORITHM and len(raw_secret) == _FALLBACK_SECRET_SIZE:
+        raise PrivateKeyLoadError(f"Clé privée {algorithm} {_FALLBACK_REFUSED}")
+    if algorithm in _MLDSA and len(raw_secret) not in (
+            _MLDSA_SEED_SIZE, _MLDSA_EXPANDED_SIZES[algorithm]):
+        raise PrivateKeyLoadError(f"Clé privée {algorithm} de {len(raw_secret)} octets, au lieu "
+                                  f"de {_MLDSA_SEED_SIZE}.")
+    if algorithm not in _MLDSA or len(raw_secret) != _MLDSA_SEED_SIZE:
+        raise PrivateKeyLoadError(
+            f"Clé {algorithm} créée par liboqs : utiliser createSignedCertPQC ou "
+            "createSignedCertHybrid.")
+    return _MLDSA[algorithm][0].from_seed_bytes(raw_secret)
+
+
 def _decrypt_secret_der(der: bytes, password: str) -> Tuple[str, bytes]:
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
@@ -636,10 +843,18 @@ def _decrypt_secret_der(der: bytes, password: str) -> Tuple[str, bytes]:
 
     _, body, _ = _read_tlv(der)
     _, _oid, off = _read_tlv(body)
+    tag, field_bytes, after_format = _read_tlv(body, off)
+    has_format = tag == 0x02  # INTEGER ; le format 1 commence par le nom (UTF8String)
+    if has_format:
+        if int.from_bytes(field_bytes, "big") != _PQC_ENC_FORMAT:
+            raise PrivateKeyLoadError(
+                "Clé chiffrée dans un format inconnu : mettre cheetahpki à jour.")
+        off = after_format
     _, alg_bytes, off = _read_tlv(body, off)
     _, iters_bytes, off = _read_tlv(body, off)
     _, salt, off = _read_tlv(body, off)
     _, nonce, off = _read_tlv(body, off)
+    header = body[:off] if has_format else None
     _, ciphertext, _ = _read_tlv(body, off)
     algorithm = alg_bytes.decode("utf-8")
     iterations = int.from_bytes(iters_bytes, "big")
@@ -651,9 +866,9 @@ def _decrypt_secret_der(der: bytes, password: str) -> Tuple[str, bytes]:
     kdf = PBKDF2HMAC(algorithm=_h.SHA256(), length=32, salt=salt, iterations=iterations)
     key = kdf.derive(password.encode("utf-8"))
     try:
-        raw_secret = AESGCM(key).decrypt(nonce, ciphertext, None)
+        raw_secret = AESGCM(key).decrypt(nonce, ciphertext, header)
     except Exception:
-        raise PrivateKeyLoadError("Mot de passe incorrect ou clé corrompue.")
+        raise PrivateKeyLoadError("Mot de passe incorrect ou clé abîmée.")
     return resolve_pqc_algorithm(algorithm), raw_secret
 
 
@@ -669,12 +884,12 @@ def _decode_oid(oid_bytes: bytes) -> str:
     return ".".join(str(p) for p in parts)
 
 
-_OID_INDEX = {meta["oid"]: name for name, meta in PQC_ALGORITHMS.items()}
+PQC_OIDS = {meta["oid"]: name for name, meta in PQC_ALGORITHMS.items()}
 
 
 def _algorithm_for_oid(oid: str) -> str:
     try:
-        return _OID_INDEX[oid]
+        return PQC_OIDS[oid]
     except KeyError:
         raise UnsupportedAlgorithmError(f"OID PQC inconnu : {oid}")
 
@@ -698,10 +913,11 @@ class PQCKeyPairResult:
         key_size_or_curve (str): identique à key_algorithm (pas de notion de taille).
         is_password_protected (bool): True si la clé privée est chiffrée.
         fingerprint_sha256 (str): empreinte SHA-256 de la clé publique brute (hex ":").
-        backend (str): "liboqs" ou "python_native".
-        is_experimental (bool): True si l'OID/algorithme n'est pas définitif.
+        backend (str): "cryptography" (ML-DSA) ou "liboqs" (Falcon, SLH-DSA).
+        is_experimental (bool): True si la norme n'est pas définitive (Falcon).
         raw_public_key (bytes): clé publique brute.
-        raw_secret_key (bytes): clé secrète brute (NE PAS persister hors Vault).
+        raw_secret_key (bytes): clé secrète brute, à ne jamais enregistrer en clair.
+            Pour ML-DSA : la graine de 32 octets.
     """
 
     private_key_pem: bytes = field(repr=False)
@@ -732,7 +948,7 @@ def generateKeyPairPQC(
         PQCKeyPairResult.
 
     Raises:
-        UnsupportedAlgorithmError: algorithme inconnu ou indisponible sur ce backend.
+        UnsupportedAlgorithmError: algorithme inconnu ou indisponible ici.
         KeyPairGenerationError: échec de la génération.
     """
     canonical = resolve_pqc_algorithm(algorithm)
@@ -752,7 +968,7 @@ def generateKeyPairPQC(
         private_key_pem = _encrypt_secret_pem(canonical, raw_sec, private_key_password)
         is_protected = True
     else:
-        private_key_pem = _b64_pem(_PQC_PRIV_LABEL, _pkcs8_der(canonical, raw_sec))
+        private_key_pem = _pkcs8_pem(canonical, raw_sec)
         is_protected = False
 
     fp = ":".join(f"{b:02X}" for b in hashlib.sha256(raw_pub).digest())
@@ -765,7 +981,7 @@ def generateKeyPairPQC(
         is_password_protected=is_protected,
         fingerprint_sha256=fp,
         backend=signer.backend,
-        is_experimental=bool(signer.meta.get("experimental")),
+        is_experimental=signer.meta["experimental"],
         raw_public_key=raw_pub,
         raw_secret_key=raw_sec,
     )
@@ -857,21 +1073,20 @@ def _extension_der(oid: str, critical: bool, value_der: bytes) -> bytes:
     return _der_seq(body)
 
 
-def _spki_from_any_pem(public_key_pem: bytes) -> bytes:
+def spki_from_any_pem(public_key_pem: bytes) -> bytes:
     """Retourne le SubjectPublicKeyInfo DER à partir d'un PEM PQC ou classique.
 
-    - PEM PQC produit par generateKeyPairPQC -> DER tel quel.
+    - PEM PQC -> longueur de la clé vérifiée, puis encodé à nouveau.
     - PEM classique (RSA/EC/Ed*) -> sérialisé via `cryptography`.
     """
     try:
-        _, der = _pem_to_der(public_key_pem, _PQC_PUB_LABEL)
-        # Vérifie que c'est bien un SPKI PQC connu (sinon laisse passer en classique)
-        algorithm, _raw = load_pqc_public_key_pem(public_key_pem)
-        return der
-    except Exception:
-        pass
-    # Fallback classique via cryptography
-    from cryptography.hazmat.primitives import serialization
+        algorithm, raw_public_key = load_pqc_public_key_pem(public_key_pem)
+    except PublicKeyLoadError:
+        algorithm = None  # pas une clé post-quantique
+    if algorithm is not None:
+        _check_public_key(algorithm, raw_public_key)
+        return _spki_der(algorithm, raw_public_key)
+    # Clé classique, par cryptography
     pub = load_public_key(public_key_pem, "Clé publique")
     return pub.public_bytes(
         encoding=serialization.Encoding.DER,
@@ -1010,19 +1225,60 @@ _ED25519_OID = "1.3.101.112"
 _ED448_OID = "1.3.101.113"
 
 
-def _ca_signer_and_algid(ca_private_key_pem, ca_key_password, signature_hash):
+def spki_of_certificate(certificate) -> bytes:
+    """Clé publique d'un certificat (SPKI DER), même d'un type que `cryptography` ne lit pas."""
+    tbs, after = _read_tlv(certificate.tbs_certificate_bytes)[1], 0
+    if tbs[0] == 0xA0:  # version
+        after = _read_tlv(tbs)[2]
+    for _ in range(5):  # numéro, algorithme, émetteur, dates, sujet
+        after = _read_tlv(tbs, after)[2]
+    return tbs[after:_read_tlv(tbs, after)[2]]
+
+
+def _check_ca_signature(signer: PQCSigner, tbs: bytes, signature: bytes, ca_spki: bytes) -> None:
+    """Refuse une signature que la clé publique de la CA ne vérifie pas.
+
+    Vérifier plutôt que comparer : la clé publique ne se tire pas d'une clé privée Falcon.
+    """
+    try:
+        algorithm, public_key = load_pqc_public_key_pem(_b64_pem(_PQC_PUB_LABEL, ca_spki))
+        same = algorithm == signer.algorithm and signer.verify(tbs, signature, public_key)
+    except PublicKeyLoadError:  # clé classique
+        same = False
+    if not same:
+        raise CertificateSigningError(CA_KEY_MISMATCH)
+
+
+def _ca_signer_and_algid(ca_private_key_pem, ca_key_password, signature_hash, ca_cert):
     """Résout la clé privée de la CA (PQC ou classique) en un signataire du TBS.
 
     :returns: tuple (sign_callable(tbs)->bytes, algid_der, ca_algo_label).
     """
-    # 1) Clé PQC (PKCS#8 maison ou conteneur chiffré) ?
+    # 1) Clé PQC ? Une clé « ENCRYPTED PRIVATE KEY » peut aussi être classique : la
+    # déchiffrer une seule fois, c'est lent.
+    key = None
     try:
-        alg, raw_secret = load_pqc_private_key_pem(ca_private_key_pem, ca_key_password)
+        _pem_to_der(ca_private_key_pem, _STANDARD_ENC_PRIV_LABEL)
+        standard = True
+    except Exception:
+        standard = False
+    if standard:
+        key = load_private_key(ca_private_key_pem, ca_key_password, "Clé privée de la CA")
+        loaded = _mldsa_secret(key)
+    else:
+        try:
+            loaded = load_pqc_private_key_pem(ca_private_key_pem, ca_key_password)
+        except PrivateKeyLoadError:
+            loaded = None  # pas une clé PQC → on tente le chargement classique
+    if loaded is not None:
+        alg, raw_secret = loaded
         signer = PQCSigner(alg)
-        oid = PQC_ALGORITHMS[alg]["oid"]
-        return (lambda tbs: signer.sign(tbs, raw_secret)), _algid(oid), alg
-    except PrivateKeyLoadError:
-        pass  # pas une clé PQC → on tente le chargement classique
+
+        def sign(tbs):
+            signature = signer.sign(tbs, raw_secret)
+            _check_ca_signature(signer, tbs, signature, spki_of_certificate(ca_cert))
+            return signature
+        return sign, _algid(signer.oid), alg
 
     # 2) Clé classique via cryptography
     from cryptography.hazmat.primitives import hashes
@@ -1030,7 +1286,9 @@ def _ca_signer_and_algid(ca_private_key_pem, ca_key_password, signature_hash):
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
     from cryptography.hazmat.primitives.asymmetric.ed448 import Ed448PrivateKey
 
-    key = load_private_key(ca_private_key_pem, ca_key_password, "Clé privée de la CA")
+    if key is None:
+        key = load_private_key(ca_private_key_pem, ca_key_password, "Clé privée de la CA")
+    check_ca_key(ca_cert, key)
     h = (signature_hash or "sha256").strip().lower()
     hash_obj = {"sha256": hashes.SHA256(), "sha384": hashes.SHA384(),
                 "sha512": hashes.SHA512()}.get(h, hashes.SHA256())
@@ -1084,11 +1342,10 @@ def createSignedCertHybrid(
     (ML-DSA / Falcon / SLH-DSA), signé par une CA dont la clé peut être
     **classique** (RSA / EC / Ed25519 / Ed448) **ou** PQC.
 
-    Indispensable car `cryptography` refuse une clé publique PQC comme sujet de
-    `CertificateBuilder` : on encode donc le TBSCertificate en DER puis on le
-    signe avec la clé de la CA (algorithme de signature = celui de la CA, la
-    clé du sujet restant indépendante — RFC 5280). L'`issuer` et
-    l'AuthorityKeyIdentifier sont dérivés de `ca_cert_pem`.
+    `cryptography` ne connaît ni Falcon ni SLH-DSA : pour tous les algorithmes, le
+    TBSCertificate est encodé ici en DER puis signé avec la clé de la CA (algorithme de
+    signature = celui de la CA, la clé du sujet restant indépendante — RFC 5280).
+    L'`issuer` et l'AuthorityKeyIdentifier sont dérivés de `ca_cert_pem`.
 
     Pour un sujet classique signé par une CA classique, utiliser plutôt
     `createSignedCertFromBytes` (chemin cryptography natif).
@@ -1097,6 +1354,8 @@ def createSignedCertHybrid(
     ``key_usage`` (``x509.KeyUsage``, critique), ``extended_key_usage`` (liste
     d'OID ; ``[]`` = pas d'EKU), ``extra_extensions`` (fusion par OID) et
     ``subject`` (``x509.Name`` repris tel quel, ex. ``csr.subject``).
+
+    La longueur de la clé post-quantique du sujet est vérifiée (`PublicKeyLoadError`).
     """
     from cryptography import x509
 
@@ -1120,24 +1379,10 @@ def createSignedCertHybrid(
     ca_cert = load_certificate(ca_cert_pem, "Certificat de la CA")
     issuer_name = ca_cert.subject.public_bytes()  # Name DER de l'émetteur
 
-    # AuthorityKeyIdentifier : keyIdentifier de la CA. On lit son extension SKI ;
-    # à défaut on le calcule depuis sa clé publique (CA classique).
-    ca_ski = None
-    try:
-        ca_ski = ca_cert.extensions.get_extension_for_class(
-            x509.SubjectKeyIdentifier).value.digest
-    except Exception:
-        try:
-            from cryptography.hazmat.primitives import serialization
-            ca_spki_der = ca_cert.public_key().public_bytes(
-                encoding=serialization.Encoding.DER,
-                format=serialization.PublicFormat.SubjectPublicKeyInfo,
-            )
-            ca_ski = _ski_from_spki(ca_spki_der)
-        except Exception:
-            ca_ski = None
+    # Le SKI du certificat de la CA ; à défaut, calculé depuis sa clé publique.
+    ca_ski = ca_key_identifier(ca_cert) or _ski_from_spki(spki_of_certificate(ca_cert))
 
-    subject_spki = _spki_from_any_pem(subject_public_key_pem)
+    subject_spki = spki_from_any_pem(subject_public_key_pem)
     serial = serial_number if serial_number is not None else int.from_bytes(os.urandom(8), "big") | 1
     valid_from = datetime.datetime.now(datetime.timezone.utc)
     valid_to = valid_from + datetime.timedelta(days=valid_days)
@@ -1158,7 +1403,7 @@ def createSignedCertHybrid(
     )
 
     sign_callable, sig_algid, _ca_label = _ca_signer_and_algid(
-        ca_private_key_pem, ca_key_password, signature_hash)
+        ca_private_key_pem, ca_key_password, signature_hash, ca_cert)
 
     tbs = _der_seq(
         _der_ctx(0, _der_int(2)),
@@ -1172,8 +1417,9 @@ def createSignedCertHybrid(
     )
     try:
         signature = sign_callable(tbs)
+    except (CertificateSigningError, UnsupportedAlgorithmError):
+        raise
     except Exception as e:
-        from .exceptions import CertificateSigningError
         raise CertificateSigningError(f"Échec de la signature du certificat hybride : {e}")
 
     certificate = _der_seq(tbs, sig_algid, _der_bitstring(signature))
@@ -1207,10 +1453,8 @@ def createSignedCertPQC(
 ) -> bytes:
     """Crée un certificat X.509 (RFC 5280) signé par une CA dont la clé est PQC.
 
-    Comme `cryptography` ne sait pas (encore) signer un certificat avec une clé
-    ML-DSA/Falcon/SLH-DSA, le TBSCertificate est encodé en DER par ce module
-    puis signé via `PQCSigner`. Le certificat produit est conforme aux drafts
-    LAMPS (OID de signature dans le catalogue PQC_ALGORITHMS).
+    Le TBSCertificate est encodé en DER par ce module puis signé via `PQCSigner`
+    (OID de signature dans le catalogue PQC_ALGORITHMS).
 
     Args:
         subject_public_key_pem: clé publique du sujet (PEM PQC ou classique).
@@ -1219,9 +1463,12 @@ def createSignedCertPQC(
         ca_private_key_pem: clé privée PQC de la CA (générée par generateKeyPairPQC).
         ca_subject: dict des composants du nom de la CA (issuer). Clés acceptées :
             common_name, company, department, city, region, country_code, email.
-        ca_algorithm: algorithme de la clé CA (canonique ou alias).
+        ca_algorithm: algorithme de la clé CA (canonique ou alias). `ValueError`
+            si la clé fournie est d'un autre algorithme.
         ca_key_password: mot de passe de la clé CA si chiffrée.
-        ca_public_key_pem: clé publique de la CA (pour l'AuthorityKeyIdentifier).
+        ca_public_key_pem: clé publique de la CA (pour l'AuthorityKeyIdentifier, calculé
+            comme le font les CA de ce paquet). CA créée par un autre logiciel : utiliser
+            `createSignedCertHybrid`, qui lit l'identifiant dans son certificat.
         is_ca / path_length: pour émettre un certificat intermédiaire.
         serial_number: numéro de série (aléatoire 64 bits si absent).
 
@@ -1241,11 +1488,15 @@ def createSignedCertPQC(
     signer = PQCSigner(ca_alg)
 
     # Clé privée CA
-    _alg_loaded, ca_secret = load_pqc_private_key_pem(ca_private_key_pem, ca_key_password)
+    alg_loaded, ca_secret = load_pqc_private_key_pem(ca_private_key_pem, ca_key_password)
+    if alg_loaded != ca_alg:
+        raise ValueError(
+            f"La clé de la CA est une clé {alg_loaded}, mais ca_algorithm vaut {ca_alg}."
+        )
 
     # SPKI du sujet + de la CA
-    subject_spki = _spki_from_any_pem(subject_public_key_pem)
-    ca_spki = _spki_from_any_pem(ca_public_key_pem) if ca_public_key_pem else None
+    subject_spki = spki_from_any_pem(subject_public_key_pem)
+    ca_spki = spki_from_any_pem(ca_public_key_pem) if ca_public_key_pem else None
 
     # ── Champs du TBSCertificate ─────────────────────────────────────────────
     serial = serial_number if serial_number is not None else int.from_bytes(os.urandom(8), "big") | 1
@@ -1282,9 +1533,12 @@ def createSignedCertPQC(
     # ── Signature PQC sur le TBS DER ─────────────────────────────────────────
     try:
         signature = signer.sign(tbs, ca_secret)
+    except UnsupportedAlgorithmError:
+        raise
     except Exception as e:
-        from .exceptions import CertificateSigningError
         raise CertificateSigningError(f"Échec de la signature PQC ({ca_alg}) : {e}")
+    if ca_spki is not None:
+        _check_ca_signature(signer, tbs, signature, ca_spki)
 
     certificate = _der_seq(
         tbs,
@@ -1292,355 +1546,3 @@ def createSignedCertPQC(
         _der_bitstring(signature),
     )
     return _b64_pem("CERTIFICATE", certificate)
-
-
-# ═════════════════════════════════════════════════════════════════════════════
-# Implémentation Python native de ML-DSA-65 (Dilithium3) — FALLBACK RECHERCHE
-#
-#  ⚠  AVERTISSEMENT SÉCURITÉ ⚠
-#  Implémentation ÉDUCATIVE / DE RECHERCHE uniquement : non constante en temps,
-#  non auditée, NON INTEROPÉRABLE avec liboqs/OpenSSL. NE PAS utiliser en
-#  production — installer liboqs-python. Identique au module apps/core/pqc.py
-#  de vXtend-PKI (promu ici pour rendre CheetahPKI autonome).
-# ═════════════════════════════════════════════════════════════════════════════
-
-class _Dilithium3Native:
-    """ML-DSA-65 (Dilithium3) — implémentation Python native, RECHERCHE UNIQUEMENT.
-
-    Suit la structure de l'algorithme ML-DSA (FIPS 204) — ExpandA, ExpandMask,
-    SampleInBall, Decompose/HighBits/LowBits, MakeHint/UseHint — avec une
-    arithmétique polynomiale scolaire (sans NTT) modulo X^256 + 1.
-
-    Garanties / limites :
-      * INTERNE : keygen -> sign -> verify est cohérent (une signature produite
-        ici est acceptée ici, une signature falsifiée est rejetée).
-      * NON INTEROPÉRABLE : la sérialisation des clés/signatures n'est PAS celle
-        de FIPS 204 (encodage lossless maison à 4 octets/coefficient, sans les
-        tailles d'octets normatives). Une clé liboqs/OpenSSL n'est donc pas
-        vérifiable ici et réciproquement.
-      * NON SÛRE : non constante en temps, non auditée. NE PAS utiliser en
-        production — installer liboqs-python.
-    """
-
-    # Paramètres Dilithium3 (NIST FIPS 204, Table 1)
-    Q      = 8380417
-    N      = 256
-    K      = 6
-    L      = 5
-    ETA    = 4
-    TAU    = 49
-    BETA   = 196
-    GAMMA1 = 1 << 19
-    GAMMA2 = (Q - 1) // 32
-    OMEGA  = 55
-    D      = 13
-
-    # ── API publique du backend natif ────────────────────────────────────────
-
-    def keygen(self):
-        seed = os.urandom(32)
-        rho, rho_prime, key = self._expand_seed(seed)
-        A = self._expand_A(rho)
-        s1, s2 = self._sample_small_polyvec(rho_prime)
-        t = self._polyvec_add(self._matrix_vec_mul(A, s1), s2)
-        t1, t0 = self._power2round_vec(t)
-
-        pk = self._pack(rho, self._pack_vec(t1))
-        tr = self._hash(pk, 32)
-        sk = self._pack(rho, key, tr,
-                        self._pack_vec(s1), self._pack_vec(s2), self._pack_vec(t0))
-        return pk, sk
-
-    def sign(self, message, secret_key):
-        rho, key, tr, s1, s2, t0 = self._unpack_sk(secret_key)
-        A = self._expand_A(rho)
-        mu = self._hash(tr + message, 64)
-        rho_pp = self._hash(key + mu, 64)
-
-        kappa = 0
-        while True:
-            y = self._sample_y(rho_pp, kappa)
-            w = self._matrix_vec_mul(A, y)
-            w1 = self._high_bits_vec(w)
-            c_tilde = self._hash(mu + self._pack_vec(w1), 32)
-            c = self._sample_challenge(c_tilde)
-
-            cs1 = self._polyvec_scale(c, s1)
-            cs2 = self._polyvec_scale(c, s2)
-            z = self._polyvec_add(y, cs1)
-            w_minus_cs2 = self._polyvec_sub(w, cs2)
-            r0 = self._low_bits_vec(w_minus_cs2)
-
-            if (self._polyvec_max_norm(z) >= self.GAMMA1 - self.BETA or
-                    self._polyvec_max_norm(r0) >= self.GAMMA2 - self.BETA):
-                kappa += self.L
-                continue
-
-            ct0 = self._polyvec_scale(c, t0)
-            # h = MakeHint(-c*t0, w - c*s2 + c*t0)
-            neg_ct0 = self._polyvec_negate(ct0)
-            r_for_hint = self._polyvec_add(w_minus_cs2, ct0)
-            h = self._make_hint_vec(neg_ct0, r_for_hint)
-
-            if self._polyvec_max_norm(ct0) >= self.GAMMA2 or self._count_ones(h) > self.OMEGA:
-                kappa += self.L
-                continue
-
-            return self._pack(c_tilde, self._pack_vec(z), self._pack_hint(h))
-
-    def verify(self, message, signature, public_key):
-        try:
-            rho, t1_packed = self._unpack(public_key, 2)
-            t1 = self._unpack_vec(t1_packed, self.K)
-            c_tilde, z_packed, h_packed = self._unpack(signature, 3)
-            z = self._unpack_vec(z_packed, self.L)
-            h = self._unpack_hint(h_packed)
-
-            if self._polyvec_max_norm(z) >= self.GAMMA1 - self.BETA:
-                return False
-            if self._count_ones(h) > self.OMEGA:
-                return False
-
-            A = self._expand_A(rho)
-            tr = self._hash(public_key, 32)
-            mu = self._hash(tr + message, 64)
-            c = self._sample_challenge(c_tilde)
-
-            Az = self._matrix_vec_mul(A, z)
-            ct1_2d = self._polyvec_scale(c, [self._shift_left(p, self.D) for p in t1])
-            w_approx = self._polyvec_sub(Az, ct1_2d)
-            w1_prime = self._use_hint_vec(h, w_approx)
-
-            return c_tilde == self._hash(mu + self._pack_vec(w1_prime), 32)
-        except Exception:
-            return False
-
-    # ── Sérialisation lossless (format maison, non normatif) ──────────────────
-
-    @staticmethod
-    def _pack(*chunks):
-        """Concatène des blocs préfixés de leur longueur (4 octets big-endian)."""
-        out = bytearray()
-        for ch in chunks:
-            out += struct.pack(">I", len(ch))
-            out += ch
-        return bytes(out)
-
-    @staticmethod
-    def _unpack(blob, count):
-        chunks, off = [], 0
-        for _ in range(count):
-            (length,) = struct.unpack(">I", blob[off:off + 4])
-            off += 4
-            chunks.append(blob[off:off + length])
-            off += length
-        return chunks
-
-    def _pack_vec(self, vec):
-        out = bytearray()
-        for poly in vec:
-            for coeff in poly:
-                out += struct.pack(">i", int(coeff))
-        return bytes(out)
-
-    def _unpack_vec(self, data, rows):
-        polys, idx = [], 0
-        for _ in range(rows):
-            poly = []
-            for _ in range(self.N):
-                (coeff,) = struct.unpack(">i", data[idx:idx + 4])
-                idx += 4
-                poly.append(coeff)
-            polys.append(poly)
-        return polys
-
-    def _pack_hint(self, h):
-        return self._pack_vec(h)
-
-    def _unpack_hint(self, data):
-        return self._unpack_vec(data, self.K)
-
-    def _unpack_sk(self, sk):
-        rho, key, tr, s1p, s2p, t0p = self._unpack(sk, 6)
-        return (rho, key, tr,
-                self._unpack_vec(s1p, self.L),
-                self._unpack_vec(s2p, self.K),
-                self._unpack_vec(t0p, self.K))
-
-    # ── Primitives mathématiques ──────────────────────────────────────────────
-
-    def _mod_q(self, x):
-        return x % self.Q
-
-    def _hash(self, data, length):
-        h = hashlib.shake_256()
-        h.update(data)
-        return h.digest(length)
-
-    def _expand_seed(self, seed):
-        e = self._hash(seed, 128)
-        return e[:32], e[32:96], e[96:128]
-
-    def _expand_A(self, rho):
-        A = []
-        for i in range(self.K):
-            row = [self._sample_uniform(rho + bytes([j, i])) for j in range(self.L)]
-            A.append(row)
-        return A
-
-    def _sample_uniform(self, seed):
-        stream = self._hash(seed, self.N * 6)
-        result, i = [], 0
-        while len(result) < self.N and i + 3 <= len(stream):
-            val = stream[i] | (stream[i + 1] << 8) | ((stream[i + 2] & 0x7F) << 16)
-            i += 3
-            if val < self.Q:
-                result.append(val)
-        while len(result) < self.N:
-            result.append(0)
-        return result
-
-    def _sample_small_polyvec(self, rho_prime):
-        s1 = [self._sample_small(rho_prime + bytes([i])) for i in range(self.L)]
-        s2 = [self._sample_small(rho_prime + bytes([self.L + i])) for i in range(self.K)]
-        return s1, s2
-
-    def _sample_small(self, seed):
-        stream = self._hash(seed, self.N)
-        return [self.ETA - (b % (2 * self.ETA + 1)) for b in stream[:self.N]]
-
-    def _sample_y(self, rho_prime, kappa):
-        polys = []
-        for i in range(self.L):
-            stream = self._hash(rho_prime + struct.pack("<H", kappa + i), self.N * 3)
-            poly = []
-            for j in range(self.N):
-                val = stream[3 * j] | (stream[3 * j + 1] << 8) | ((stream[3 * j + 2] & 0x0F) << 16)
-                poly.append(val - self.GAMMA1)
-            polys.append(poly)
-        return polys
-
-    def _sample_challenge(self, c_tilde):
-        c = [0] * self.N
-        stream = self._hash(c_tilde, 8 + self.N)
-        signs = int.from_bytes(stream[:8], "little")
-        pos_bytes = stream[8:]
-        sign_idx = 0
-        # SampleInBall : place tau coefficients ±1 (ML-DSA, FIPS 204 Alg. 23)
-        for i in range(self.N - self.TAU, self.N):
-            j = pos_bytes[i % len(pos_bytes)] % (i + 1)
-            c[i] = c[j]
-            c[j] = 1 - 2 * ((signs >> sign_idx) & 1)
-            sign_idx = (sign_idx + 1) % 64
-        return c
-
-    def _matrix_vec_mul(self, A, v):
-        result = []
-        for row in A:
-            acc = [0] * self.N
-            for i, poly in enumerate(row):
-                prod = self._poly_mul_mod(poly, v[i])
-                acc = [self._mod_q(acc[j] + prod[j]) for j in range(self.N)]
-            result.append(acc)
-        return result
-
-    def _poly_mul_mod(self, a, b):
-        result = [0] * self.N
-        for i in range(self.N):
-            ai = a[i]
-            if ai == 0:
-                continue
-            for j in range(self.N):
-                idx = i + j
-                if idx >= self.N:
-                    result[idx - self.N] -= ai * b[j]
-                else:
-                    result[idx] += ai * b[j]
-        return [self._mod_q(x) for x in result]
-
-    def _polyvec_add(self, a, b):
-        return [[self._mod_q(a[i][j] + b[i][j]) for j in range(self.N)] for i in range(len(a))]
-
-    def _polyvec_sub(self, a, b):
-        return [[self._mod_q(a[i][j] - b[i][j]) for j in range(self.N)] for i in range(len(a))]
-
-    def _polyvec_scale(self, c, v):
-        return [self._poly_mul_mod(c, poly) for poly in v]
-
-    def _polyvec_negate(self, v):
-        return [[self._mod_q(-x) for x in poly] for poly in v]
-
-    def _polyvec_max_norm(self, v):
-        m = 0
-        for poly in v:
-            for x in poly:
-                xc = x % self.Q
-                val = xc if xc <= self.Q // 2 else self.Q - xc
-                if val > m:
-                    m = val
-        return m
-
-    def _power2round(self, r):
-        r = r % self.Q
-        r0 = r % (1 << self.D)
-        if r0 > (1 << (self.D - 1)):
-            r0 -= (1 << self.D)
-        return (r - r0) >> self.D, r0
-
-    def _power2round_vec(self, v):
-        t1, t0 = [], []
-        for poly in v:
-            p1, p0 = [], []
-            for x in poly:
-                r1, r0 = self._power2round(x)
-                p1.append(r1)
-                p0.append(r0)
-            t1.append(p1)
-            t0.append(p0)
-        return t1, t0
-
-    def _decompose(self, r):
-        r = r % self.Q
-        alpha = 2 * self.GAMMA2
-        r0 = r % alpha
-        if r0 > self.GAMMA2:
-            r0 -= alpha
-        if r - r0 == self.Q - 1:
-            return 0, r0 - 1
-        return (r - r0) // alpha, r0
-
-    def _high_bits(self, r):
-        return self._decompose(r)[0]
-
-    def _low_bits(self, r):
-        return self._decompose(r)[1]
-
-    def _high_bits_vec(self, v):
-        return [[self._high_bits(x) for x in poly] for poly in v]
-
-    def _low_bits_vec(self, v):
-        return [[self._low_bits(x) for x in poly] for poly in v]
-
-    def _make_hint(self, z, r):
-        return 0 if self._high_bits(r) == self._high_bits(r + z) else 1
-
-    def _make_hint_vec(self, zv, rv):
-        return [[self._make_hint(zv[i][j], rv[i][j]) for j in range(self.N)]
-                for i in range(len(rv))]
-
-    def _use_hint(self, hint, r):
-        m = (self.Q - 1) // (2 * self.GAMMA2)
-        r1, r0 = self._decompose(r)
-        if hint == 0:
-            return r1
-        return (r1 + 1) % m if r0 > 0 else (r1 - 1) % m
-
-    def _use_hint_vec(self, h, v):
-        return [[self._use_hint(h[i][j], v[i][j]) for j in range(self.N)]
-                for i in range(len(v))]
-
-    def _shift_left(self, poly, d):
-        return [(x << d) % self.Q for x in poly]
-
-    def _count_ones(self, h):
-        return sum(sum(row) for row in h)

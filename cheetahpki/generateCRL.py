@@ -34,8 +34,6 @@ from typing import Optional
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from cryptography.hazmat.primitives.asymmetric.ed448 import Ed448PrivateKey
 
 from .exceptions import (
     CertificateFileNotFoundError,
@@ -47,7 +45,8 @@ from .exceptions import (
 )
 
 from ._keyfiles import write_file
-from ._load import load_certificate, load_private_key, read_file, system_reason
+from ._load import (NO_HASH_KEYS, authority_key_identifier, check_ca_key, load_certificate,
+                    load_private_key, read_file, system_reason)
 
 # Mapping str → x509.ReasonFlags (RFC 5280 §5.3.1)
 _REASON_MAP = {
@@ -81,8 +80,8 @@ class CRLRevocationEntry:
 
 
 def _signing_hash(private_key):
-    """SHA-256 pour RSA/EC, None pour Ed25519/Ed448."""
-    if isinstance(private_key, (Ed25519PrivateKey, Ed448PrivateKey)):
+    """SHA-256 pour RSA/EC, None pour Ed25519/Ed448/ML-DSA."""
+    if isinstance(private_key, NO_HASH_KEYS):
         return None
     return hashes.SHA256()
 
@@ -138,6 +137,7 @@ def generateCRL(
     ca_private_key = load_private_key(
         read_file(ca_private_key_path, "Clé privée de la CA", PrivateKeyFileNotFoundError),
         ca_key_password, "Clé privée de la CA", PrivateKeyLoadError)
+    check_ca_key(ca_cert, ca_private_key)
 
     # 3. Construire la CRL
     now = datetime.datetime.now(datetime.timezone.utc)
@@ -175,7 +175,7 @@ def generateCRL(
     builder = builder.add_extension(
         x509.CRLNumber(crl_number), critical=False,
     ).add_extension(
-        x509.AuthorityKeyIdentifier.from_issuer_public_key(ca_private_key.public_key()),
+        authority_key_identifier(ca_cert, ca_private_key.public_key()),
         critical=False,
     )
 

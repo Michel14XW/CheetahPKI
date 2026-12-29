@@ -1,6 +1,6 @@
 from setuptools import setup, find_packages
 
-VERSION = '0.0.25'
+VERSION = '0.1.0'
 DESCRIPTION = 'Package generation de paire de clé et de certificats numeriques'
 LONG_DESCRIPTION = 'Un package pour creer une paire de clés, de créer des certificats auto signé, des certificat signé par une autorité et de récuperer certaines informations sur le certificat'
 
@@ -23,9 +23,8 @@ setup(
     # dans le paquet : retiré.
     install_requires=["cryptography>=50.0.0,<52"],
     extras_require={
-        # Backend post-quantique de production (module `oqs`). Nécessite la
-        # bibliothèque C liboqs (variable OQS_INSTALL_PATH). Sans lui, le
-        # module `pqc` bascule sur le fallback Python natif (ML-DSA-65, R&D).
+        # Falcon et SLH-DSA (module `oqs`) ; ML-DSA n'en a pas besoin. Nécessite la
+        # bibliothèque C liboqs (variable OQS_INSTALL_PATH).
         # Minimum : jusqu'à 0.16.0.1, signature ML-DSA falsifiable avec une clé publique
         # trop courte (GHSA-w696-4vrr-x6x3) ; failles dans liboqs avant 0.17.0.
         "pqc": ["liboqs-python>=0.17.0"],

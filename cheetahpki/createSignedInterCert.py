@@ -3,8 +3,6 @@ from cryptography import x509
 from cryptography.x509.oid import AuthorityInformationAccessOID
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from cryptography.hazmat.primitives.asymmetric.ed448 import Ed448PrivateKey
 import datetime
 
 from .exceptions import (
@@ -15,7 +13,8 @@ from .exceptions import (
     CertificateLoadError,
 )
 from ._keyfiles import certificate_path, default_certificate_name, save_certificate
-from ._load import hide_received_text, load_certificate, load_private_key, load_public_key, read_file
+from ._load import (NO_HASH_KEYS, authority_key_identifier, check_ca_key, hide_received_text,
+                    load_certificate, load_private_key, load_public_key, read_file)
 from ._name import is_valid_email, build_subject_name, build_san_general_names
 from .extensions import merge_extensions
 
@@ -43,7 +42,7 @@ def _resolve_hash(name):
 
 
 def _signing_hash(private_key, signature_hash: str = None):
-    if isinstance(private_key, (Ed25519PrivateKey, Ed448PrivateKey)):
+    if isinstance(private_key, NO_HASH_KEYS):
         return None
     return _resolve_hash(signature_hash)
 
@@ -94,6 +93,7 @@ def createSignedInterCertFromBytes(
     ca_cert = load_certificate(ca_cert_pem, "Certificat de la CA", CertificateLoadError)
     ca_private_key = load_private_key(
         ca_private_key_pem, ca_key_password, "Clé privée de la CA", PrivateKeyLoadError)
+    check_ca_key(ca_cert, ca_private_key)
 
     subject = build_subject_name(
         country_code=country_code, region=region, city=city,
@@ -120,7 +120,7 @@ def createSignedInterCertFromBytes(
             encipher_only=False, decipher_only=False,
         ), True),
         (x509.SubjectKeyIdentifier.from_public_key(public_key), False),
-        (x509.AuthorityKeyIdentifier.from_issuer_public_key(ca_private_key.public_key()), False),
+        (authority_key_identifier(ca_cert, ca_private_key.public_key()), False),
     ]
 
     # SAN — posé uniquement s'il contient au moins un GeneralName.

@@ -1,9 +1,9 @@
 """Clés privées protégées par mot de passe : format écrit, anciennes clés lisibles."""
+import base64
 import os
 import shutil
 import subprocess
 import unittest
-from unittest import mock
 
 from cryptography import x509
 from cryptography.hazmat.primitives import serialization
@@ -17,13 +17,20 @@ from temporaire import TemporaryDirectory
 MDP = "mot-de-passe-de-test"
 
 
+CONTENEUR_0024 = (
+    "MG8GCisGAQQBho0fAQEMCU1MLURTQS02NQIDAw1ABBCHMK8B9G+27d7CPUK2AwzrBAzGI1DqVt5UEfJU"
+    "k2AEMRScdh5J+TliO9wWb+x3VqplTM92qjOzsHUuTKe9byfCK8n23gkrYcKbmIpSHY6VEDQ=")
+
+
 def tours_du_conteneur(pem):
     """Nombre de tours PBKDF2 écrit dans un conteneur « PQC ENCRYPTED PRIVATE KEY »."""
     _, der = pqc._pem_to_der(pem, pqc._PQC_ENC_PRIV_LABEL)
     _, corps, _ = pqc._read_tlv(der)
     _, _oid, suite = pqc._read_tlv(corps)
-    _, _algo, suite = pqc._read_tlv(corps, suite)
-    _, tours, _ = pqc._read_tlv(corps, suite)
+    etiquette, _, apres = pqc._read_tlv(corps, suite)
+    if etiquette == 0x02:  # numéro de format, depuis la 0.1.0
+        _, _algo, apres = pqc._read_tlv(corps, apres)
+    _, tours, _ = pqc._read_tlv(corps, apres)
     return int.from_bytes(tours, "big")
 
 
@@ -94,6 +101,47 @@ class NombreDeTours(unittest.TestCase):
                                 input=privee, capture_output=True)
             with self.subTest(algo=algo, **options):
                 self.assertEqual(lu.stdout.replace(b"\r", b""), publique, lu.stderr)
+
+
+class NomDeLAlgorithmeProtege(unittest.TestCase):
+    """Changer « ML-DSA-65 » en « ML-DSA-87 » dans le fichier passait inaperçu."""
+
+    SECRET = bytes(range(256)) * 4
+
+    def modifier(self, pem, avant, apres):
+        etiquette, der = pqc._pem_to_der(pem, "PQC ENCRYPTED PRIVATE KEY")
+        self.assertEqual((der.count(avant), len(avant)), (1, len(apres)))
+        return pqc._b64_pem(etiquette, der.replace(avant, apres))
+
+    def setUp(self):
+        self.pem = pqc._encrypt_secret_pem("ML-DSA-65", self.SECRET, MDP)
+
+    def test_relecture(self):
+        self.assertEqual(load_pqc_private_key_pem(self.pem, MDP), ("ML-DSA-65", self.SECRET))
+
+    def test_nom_ou_tours_modifies(self):
+        tours = pqc._der_int(600_000)
+        for avant, apres in ((b"ML-DSA-65", b"ML-DSA-87"), (tours, tours[:-1] + b"\x01")):
+            with self.subTest(avant=avant), \
+                    self.assertRaisesRegex(PrivateKeyLoadError, "incorrect ou clé abîmée"):
+                load_pqc_private_key_pem(self.modifier(self.pem, avant, apres), MDP)
+
+    def test_numero_de_format_retire_ou_inconnu(self):
+        numero = pqc._der_oid("1.3.6.1.4.1.99999.1.1") + pqc._der_int(2)
+        inconnu = self.modifier(self.pem, numero, numero[:-1] + b"\x03")
+        with self.assertRaisesRegex(PrivateKeyLoadError, "format inconnu"):
+            load_pqc_private_key_pem(inconnu, MDP)
+        etiquette, der = pqc._pem_to_der(self.pem, "PQC ENCRYPTED PRIVATE KEY")
+        corps = pqc._read_tlv(der)[1].replace(numero, numero[:-3], 1)
+        with self.assertRaisesRegex(PrivateKeyLoadError, "incorrect ou clé abîmée"):
+            load_pqc_private_key_pem(pqc._b64_pem(etiquette, pqc._der_seq(corps)), MDP)
+
+    def test_ancien_format_toujours_lisible(self):
+        """Fichier écrit par la vraie 0.0.24, avec un contenu fictif."""
+        pem = pqc._b64_pem("PQC ENCRYPTED PRIVATE KEY", base64.b64decode(CONTENEUR_0024))
+        self.assertEqual(tours_du_conteneur(pem), 200_000)
+        self.assertEqual(load_pqc_private_key_pem(pem, MDP),
+                         ("ML-DSA-65", b"contenu fictif, pas une vraie cle"))
 
 
 class MotDePasseVide(unittest.TestCase):
@@ -172,13 +220,6 @@ class ConteneurPostQuantique(unittest.TestCase):
         pem = pqc._encrypt_secret_pem("ML-DSA-65", b"secret", MDP)
         self.assertEqual(tours_du_conteneur(pem), 600_000)
         self.assertEqual(load_pqc_private_key_pem(pem, MDP), ("ML-DSA-65", b"secret"))
-
-    def test_cle_de_la_0_0_24_toujours_lisible(self):
-        secret = os.urandom(32)
-        with mock.patch.object(pqc, "_PBKDF2_ITERS", 200_000):
-            ancienne = pqc._encrypt_secret_pem("ML-DSA-65", secret, MDP)
-        self.assertEqual(tours_du_conteneur(ancienne), 200_000)
-        self.assertEqual(load_pqc_private_key_pem(ancienne, MDP), ("ML-DSA-65", secret))
 
     def test_nombre_de_tours_hors_limites_refuse_sans_calcul(self):
         for tours in (0, 1, 99_999, 5_000_001, 2**31, 2**80):

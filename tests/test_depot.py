@@ -1,8 +1,13 @@
 """Contenu suivi par git : ni paquet construit, ni clé, ni certificat."""
+import contextlib
+import io
 import re
 import subprocess
+import textwrap
 import unittest
 from pathlib import Path
+
+from cryptography import x509
 
 import cheetahpki
 
@@ -47,10 +52,11 @@ class Versions(unittest.TestCase):
         exigence = re.search(r'install_requires=\["(.+?)"\]', lire("setup.py"))[1]
         self.assertIn(exigence, lire("requirements.txt").splitlines())
         minimum, plafond = re.fullmatch(r"cryptography>=([\d.]+),<(\d+)", exigence).groups()
+        pqc = re.search(r'"pqc": \["(.+?)"\]', lire("setup.py"))[1]
+        self.assertIn(pqc, lire("requirements-pqc.txt").splitlines())
+        self.assertIn(f"`{pqc}`", lire("README.md"))
         ci = lire(".github/workflows/tests.yml")
         self.assertIn(f'"=={minimum}", ">={int(plafond) - 1},<{plafond}"', ci)
-        pqc = re.search(r'"pqc": \["(.+?)"\]', lire("setup.py"))[1]
-        self.assertIn(f"`{pqc}`", lire("README.md"))
 
     def test_versions_vulnerables_de_liboqs_refusees(self):
         """Jusqu'à 0.16.0.1, une signature ML-DSA peut être falsifiée."""
@@ -61,9 +67,40 @@ class Versions(unittest.TestCase):
 class Readme(unittest.TestCase):
     """Le paquet n'est installé que depuis ce dépôt, sans étiquette inventée."""
 
+    def test_historique_non_reecrit(self):
+        """La 0.0.23 demandait liboqs-python 0.14, quel que soit le minimum actuel."""
+        entree = lire("README.md").split("### 0.0.23 ")[1].split("\n### ")[0]
+        self.assertIn("`liboqs-python>=0.14`", entree)
+
     def test_liboqs_python_jamais_conseille_seul(self):
-        """Sans la bibliothèque C, il la télécharge et la compile pendant l'import."""
+        """Sans la bibliothèque C, il peut la télécharger et la compiler."""
         self.assertNotIn("pip install liboqs-python", lire("README.md"))
+
+    def test_exemples_post_quantiques(self):
+        """Les exemples de cette partie marchent, à la suite, tels qu'ils sont écrits."""
+        partie = lire("README.md").split("\n## Post-quantique\n")[1].split("\n## ")[0]
+        exemples = re.findall(r"^( *)```python\n(.*?)^\1```", partie, re.MULTILINE | re.DOTALL)
+        self.assertGreater(len(exemples), 5)
+        noms = {}
+        for retrait, code in exemples:
+            with self.subTest(exemple=code[:60]), contextlib.redirect_stdout(io.StringIO()):
+                exec(textwrap.dedent(code), noms)
+        for certificat, cle_ca in (("final", noms["racine"]), ("hybride", noms["ca_rsa"])):
+            x509.load_pem_x509_certificate(noms[certificat]).verify_directly_issued_by(
+                x509.load_pem_x509_certificate(cle_ca))
+        self.assertFalse(noms["vient_du_repli"](noms["cle"].public_key_pem))
+        self.assertEqual(cheetahpki.load_pqc_private_key_pem(noms["standard"], "motdepasse"),
+                         ("ML-DSA-65", noms["graine"]))
+
+    def test_aucun_chemin_personnel(self):
+        """Un exemple citait le dossier et le PC de l'auteur, dans le code livré."""
+        chemin = re.compile(r"(?<![A-Za-z])[A-Za-z]:[\\/](?![\\/])\w|/(?:home|Users)/\w")
+        fichiers = [RACINE / f for f in ("README.md", "CHANGELOG.md", "setup.py")]
+        fichiers += (RACINE / "tests").glob("*.py")
+        fichiers += Path(cheetahpki.__file__).parent.glob("*.py")
+        for fichier in fichiers:
+            with self.subTest(fichier=fichier.name):
+                self.assertIsNone(chemin.search(fichier.read_text(encoding="utf-8")))
 
     def test_commandes_d_installation(self):
         commandes = re.findall(r"^pip install (.+)$", lire("README.md"), re.MULTILINE)

@@ -1,0 +1,3 @@
+# Falcon et SLH-DSA ; ML-DSA n'en a pas besoin (miroir de extras_require['pqc'], setup.py). Demande aussi la
+# bibliothèque C liboqs, 0.17.0 ou plus récente, installée à part.
+liboqs-python>=0.17.0

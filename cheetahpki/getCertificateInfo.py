@@ -18,13 +18,16 @@ après l'émission d'un certificat.
 from datetime import datetime, timezone
 
 from cryptography import x509
+from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
 from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurvePublicKey
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from cryptography.hazmat.primitives.asymmetric.ed448 import Ed448PublicKey
+from cryptography.hazmat.primitives.asymmetric import mldsa
 
 from ._load import load_certificate, read_file
+from .pqc import PQC_ALGORITHMS, PQC_OIDS, spki_of_certificate
 from .exceptions import (
     CertificateFileNotFoundError,
     CertificateFileEmptyError,
@@ -32,8 +35,30 @@ from .exceptions import (
 )
 
 
+def _oid_name(oid) -> str:
+    """Nom de l'algorithme, à défaut son OID."""
+    if oid._name != "Unknown OID":
+        return oid._name
+    return PQC_OIDS.get(oid.dotted_string, oid.dotted_string)
+
+
+def _public_key_info(cert):
+    """Retourne (algorithm, size_or_curve, clé publique au format DER)."""
+    try:
+        public_key = cert.public_key()
+        der = public_key.public_bytes(encoding=serialization.Encoding.DER,
+                                      format=serialization.PublicFormat.SubjectPublicKeyInfo)
+        algorithm, size_or_curve = _key_algorithm_and_size(public_key)
+    except (UnsupportedAlgorithm, ValueError):  # type que `cryptography` ne lit pas
+        der, algorithm = spki_of_certificate(cert), None
+    if algorithm is None:
+        algorithm = _oid_name(cert.public_key_algorithm_oid)
+        size_or_curve = algorithm if algorithm in PQC_ALGORITHMS else ""
+    return algorithm, size_or_curve, der
+
+
 def _key_algorithm_and_size(public_key):
-    """Retourne (algorithm: str, size_or_curve: str) d'une clé publique."""
+    """Retourne (algorithm, size_or_curve) d'une clé publique, (None, "") si elle est inconnue."""
     if isinstance(public_key, RSAPublicKey):
         return "RSA", str(public_key.key_size)
     if isinstance(public_key, EllipticCurvePublicKey):
@@ -42,7 +67,11 @@ def _key_algorithm_and_size(public_key):
         return "Ed25519", "256"
     if isinstance(public_key, Ed448PublicKey):
         return "Ed448", "448"
-    return "UNKNOWN", ""
+    for name, kind in (("ML-DSA-44", mldsa.MLDSA44PublicKey), ("ML-DSA-65", mldsa.MLDSA65PublicKey),
+                       ("ML-DSA-87", mldsa.MLDSA87PublicKey)):
+        if isinstance(public_key, kind):
+            return name, name
+    return None, ""
 
 
 def _format_hex_fingerprint(raw: bytes) -> str:
@@ -57,9 +86,9 @@ def _extract_san(cert) -> dict:
     except x509.ExtensionNotFound:
         return {"dns": [], "ip": [], "email": []}
     return {
-        "dns": [v.value for v in san.get_values_for_type(x509.DNSName)],
+        "dns": list(san.get_values_for_type(x509.DNSName)),
         "ip": [str(v) for v in san.get_values_for_type(x509.IPAddress)],
-        "email": [v for v in san.get_values_for_type(x509.RFC822Name)],
+        "email": list(san.get_values_for_type(x509.RFC822Name)),
     }
 
 
@@ -144,7 +173,8 @@ def getCertificateInfo(cert_pem_path: str) -> dict:
                 - validity_start (datetime, UTC)
                 - validity_end (datetime, UTC)
                 - days_remaining (int)
-                - key_algorithm (str) — "RSA" | "EC" | "Ed25519" | "Ed448"
+                - key_algorithm (str) — "RSA" | "EC" | "Ed25519" | "Ed448" | "ML-DSA-65"…
+                  Type que `cryptography` ne lit pas : son nom, à défaut son OID
                 - key_size_or_curve (str) — "2048", "secp256r1", ...
                 - signature_algorithm (str) — ex: "sha256WithRSAEncryption"
                 - fingerprint_sha256 (str) — empreinte du cert (AA:BB:...)
@@ -168,15 +198,10 @@ def getCertificateInfo(cert_pem_path: str) -> dict:
 
     cert = load_certificate(data, "Certificat", CertificateLoadError)
 
-    public_key = cert.public_key()
-    key_algorithm, key_size_or_curve = _key_algorithm_and_size(public_key)
+    key_algorithm, key_size_or_curve, pub_der = _public_key_info(cert)
 
     # Empreintes
     cert_fp = _format_hex_fingerprint(cert.fingerprint(hashes.SHA256()))
-    pub_der = public_key.public_bytes(
-        encoding=serialization.Encoding.DER,
-        format=serialization.PublicFormat.SubjectPublicKeyInfo,
-    )
     pk_digest = hashes.Hash(hashes.SHA256())
     pk_digest.update(pub_der)
     public_key_fp = _format_hex_fingerprint(pk_digest.finalize())
@@ -195,11 +220,7 @@ def getCertificateInfo(cert_pem_path: str) -> dict:
     is_expired = now >= not_after
 
     # Algorithme de signature (str)
-    try:
-        sig_oid = cert.signature_algorithm_oid
-        signature_algorithm = sig_oid._name  # ex: "sha256WithRSAEncryption"
-    except Exception:
-        signature_algorithm = ""
+    signature_algorithm = _oid_name(cert.signature_algorithm_oid)  # "sha256WithRSAEncryption"
 
     basic_constraints = _extract_basic_constraints(cert)
 
@@ -225,10 +246,3 @@ def getCertificateInfo(cert_pem_path: str) -> dict:
         "is_ca": basic_constraints.get("ca", False),
         "key_usage": _extract_key_usage(cert),
     }
-
-
-"""
-# Exemple d'utilisation
-info = getCertificateInfo("tmp/certs/alice_cert.pem")
-print(info["common_name"], info["fingerprint_sha256"])
-"""

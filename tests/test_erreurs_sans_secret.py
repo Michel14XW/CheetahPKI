@@ -73,7 +73,9 @@ class Base(unittest.TestCase):
     def setUpClass(cls):
         cls.privee, cls.publique = pki.generateKeyPairBytes(algorithm="EC")
         cls.ca = pki.createSelfSignedRootCertFromBytes(private_key_pem=cls.privee, **RACINE)
-        cls.privee_pqc = pqc._b64_pem("PRIVATE KEY", pqc._pkcs8_der("ML-DSA-65", os.urandom(200)))
+        cls.privee_pqc = pqc._b64_pem("PRIVATE KEY", pqc._der_seq(
+            pqc._der_int(0), pqc._algid(pqc.PQC_ALGORITHMS["ML-DSA-65"]["oid"]),
+            pqc._der_octet(pqc._der_octet(os.urandom(200)))))
 
     def verifier(self, fonction, argument, cle):
         """Ni l'erreur ni celles qui y sont attachées ne contiennent un morceau de la clé."""
@@ -221,7 +223,7 @@ class EnMemoire(Base):
         chiffree = pki.generateKeyPairBytes(algorithm="EC", private_key_password="mdp")[0]
         for cle, mot_de_passe, motif in (
             (chiffree, None, "mot de passe requis"),
-            (chiffree, "faux", "mot de passe incorrect"),
+            (chiffree, "faux", "mot de passe incorrect ou clé abîmée"),
             (self.privee, "mdp", "n'est pas chiffrée"),
             (self.publique, None, "pas du type attendu"),
             (b"n'importe quoi", None, "PEM mal formé"),
@@ -229,6 +231,38 @@ class EnMemoire(Base):
             with self.subTest(motif=motif), self.assertRaisesRegex(pki.PrivateKeyLoadError, motif):
                 pki.createSelfSignedRootCertFromBytes(
                     private_key_pem=cle, key_password=mot_de_passe, **RACINE)
+
+    def test_mauvais_mot_de_passe_qui_semble_bon(self):
+        """`faux-131` déchiffre cette clé jetable en apparence : 1 mot de passe sur 256."""
+        cle = b"""-----BEGIN ENCRYPTED PRIVATE KEY-----
+MIGjMF8GCSqGSIb3DQEFDTBSMDEGCSqGSIb3DQEFDDAkBBAPgLXTAMizHod1NCTc
+iVzqAgIIADAMBggqhkiG9w0CCQUAMB0GCWCGSAFlAwQBKgQQIZJxNC2q7zXDl80Y
+lQfP1QRA0WkCqcQ9oxVfn8ukcaVZsXGqGZS8BFdRWhDhc+qQMCVhOL6BJg4zc86o
+USiBLIfN97rckjkOzqKpBUdCCXgqHA==
+-----END ENCRYPTED PRIVATE KEY-----
+"""
+        with self.assertRaisesRegex(ValueError, "deserialize"):  # et non « Incorrect password »
+            serialization.load_pem_private_key(cle, b"faux-131")
+        pki.createSelfSignedRootCertFromBytes(private_key_pem=cle, key_password="bon", **RACINE)
+        emis = dict(SUJET, ca_cert_pem=self.ca, ca_private_key_pem=cle)
+        for nom, appel in {
+            "racine": lambda mdp: pki.createSelfSignedRootCertFromBytes(
+                private_key_pem=cle, key_password=mdp, **RACINE),
+            "cert": lambda mdp: pki.createSignedCertFromBytes(
+                self.publique, **emis, ca_key_password=mdp),
+            "hybride": lambda mdp: pki.createSignedCertHybrid(
+                self.publique, **emis, ca_key_password=mdp),
+            "lecture PQC": lambda mdp: pki.load_pqc_private_key_pem(cle, mdp),
+        }.items():
+            messages = []
+            for mdp in ("faux-131", "faux-1"):
+                with self.subTest(fonction=nom, mdp=mdp):
+                    with self.assertRaisesRegex(
+                            (ValueError, pki.PrivateKeyLoadError),
+                            "mot de passe incorrect ou clé abîmée") as erreur:
+                        appel(mdp)
+                    messages.append((type(erreur.exception), str(erreur.exception)))
+            self.assertEqual(len(set(messages)), 1)
 
     def test_pem_sur_une_ligne_accepte(self):
         """`cryptography` l'accepte ; les clés post-quantiques aussi, désormais."""
